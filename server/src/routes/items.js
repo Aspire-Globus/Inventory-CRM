@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import Item from '../models/Item.js';
+import Item, { IS_LOW_EXPR } from '../models/Item.js';
 import Category from '../models/Category.js';
 import Assignment, { CLOSED } from '../models/Assignment.js';
 import Activity from '../models/Activity.js';
@@ -20,7 +20,7 @@ const cleanup = (fn) => async (req, res, next) => {
 
 const ITEM_FIELDS = [
   ['name', 'Name'], ['category', 'Category'], ['subCategory', 'Sub-category'], ['brand', 'Brand'], ['model', 'Model'],
-  ['specs', 'Specifications'], ['totalQuantity', 'Total quantity'], ['unit', 'Unit'], ['unitPrice', 'Unit price'],
+  ['specs', 'Specifications'], ['totalQuantity', 'Total quantity'], ['unit', 'Unit'], ['unitPrice', 'Unit price'], ['lowStockAt', 'Low stock alert at', (v) => (v == null ? 'Default' : v < 0 ? 'Off' : `${v} or fewer`)],
   ['vendor', 'Vendor'], ['purchaseDate', 'Purchase date'], ['warrantyUntil', 'Warranty until'],
   ['description', 'Description'], ['image', 'Image', (v) => (v ? 'Image' : '—')], ['status', 'Status'],
 ];
@@ -40,10 +40,20 @@ const pick = (b) => ({
   purchaseDate: b.purchaseDate || null,
   warrantyUntil: b.warrantyUntil || null,
   unitPrice: b.unitPrice === '' || b.unitPrice == null ? undefined : Number(b.unitPrice),
+  lowStockAt: lowLevel(b.lowStockAt),
   description: b.description,
   image: b.image,
   status: ['Active', 'Inactive'].includes(b.status) ? b.status : undefined,
 });
+
+// Low-stock level: whole number 0+, or -1 / "off" = never alert. Empty = keep / default.
+function lowLevel(v) {
+  if (v === undefined || v === null || v === '') return undefined;
+  if (v === 'off' || v === false) return -1;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < -1) throw new HttpError(400, 'Low stock alert must be a whole number (0 or more), or -1 for no alert');
+  return n;
+}
 
 // Unit price is required: on create always; on edit whenever it is sent (it can't be cleared)
 function checkPrice(b, creating) {
@@ -74,6 +84,7 @@ router.get(
     // status=Active | Inactive (leave out or "All" for both). Items saved before statuses existed count as Active.
     if (status === 'Active') filter.status = { $ne: 'Inactive' };
     else if (status === 'Inactive') filter.status = 'Inactive';
+    else if (status === 'Low') Object.assign(filter, { status: { $ne: 'Inactive' }, $expr: IS_LOW_EXPR }); // running low (each item's own level)
     if (search) {
       const rx = { $regex: escapeRegex(search), $options: 'i' };
       filter.$or = [{ name: rx }, { brand: rx }, { model: rx }, { subCategory: rx }];

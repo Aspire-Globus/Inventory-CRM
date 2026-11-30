@@ -32,6 +32,7 @@ import { errorHandler } from './utils/http.js';
 import { UPLOAD_ROOT } from './middleware/upload.js';
 import { fullPictureUrls, rememberBaseUrl } from './utils/urls.js';
 import { migrateInlinePictures } from './services/pictures.js';
+import { lowStockSoon, startAlerts } from './services/alerts.js';
 
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/inventory_system';
@@ -63,6 +64,14 @@ app.use('/static', express.static(path.resolve(path.dirname(fileURLToPath(import
 // After any change to users, own profile/password or the Recycle Bin, drop cached logins
 app.use((req, res, next) => {
   if (req.method !== 'GET' && /^\/api\/(users|auth|trash)/.test(req.path)) res.on('finish', forgetUsers);
+  next();
+});
+
+// After anything that can change stock (items, assignments, returns, repairs, imports, restores):
+// check for items that just dropped to their low-stock level
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && /^\/api\/(items|assignments|repairs|trash|categories)/.test(req.path))
+    res.on('finish', () => res.statusCode < 400 && lowStockSoon());
   next();
 });
 
@@ -157,6 +166,7 @@ mongoose
     await ensureCategories();
     await syncAssignments();
     startCrmSync(); // employees & departments from the CRM (when CRM_BASE_URL + SERVICE_API_KEY are set)
+    startAlerts(); // low-stock + damaged / overdue repair notifications
     await migrateInlinePictures().catch((err) => console.warn('Picture clean-up skipped:', err.message));
   })
   .catch((err) => {

@@ -25,7 +25,7 @@ const ITEM_FORM = {
     name: { type: 'string', example: 'LG 27UL' }, category: { type: 'string', example: 'Monitor' }, subCategory: { type: 'string', example: 'LED' },
     brand: { type: 'string', example: 'LG' }, model: { type: 'string', example: '27UL' },
     specs: { type: 'string', example: '{"size":"27 inch"}', description: 'JSON string (keys from GET /api/categories/forms)' },
-    totalQuantity: { type: 'integer', example: 3 }, unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number', example: 65000, description: 'Required' },
+    totalQuantity: { type: 'integer', example: 3 }, unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number', example: 65000, description: 'Required' }, lowStockAt: { type: 'integer', example: 5, description: 'Running low when this many or fewer are on the shelf. 0 = only when none are left, -1 = no alert. Leave out = default 5' },
     vendor: { type: 'string' }, purchaseDate: { type: 'string', format: 'date' }, warrantyUntil: { type: 'string', format: 'date' },
     description: { type: 'string' },
     image: { type: 'string', format: 'binary', description: 'Picture file (max 5 MB). Leave out to keep the current one.' },
@@ -103,7 +103,7 @@ export function buildSpec(serverUrl = '/') {
       '/api/items': {
         get: {
           tags: ['Inventory'], summary: 'List items (newest first)',
-          parameters: [q('search', 'Matches name, brand, model or sub-category'), q('category', 'A category name from GET /api/categories/list, or All'), q('status', 'Active (use this in the app for assignable stock), Inactive, or leave out / All for both', { type: 'string', enum: ['Active', 'Inactive', 'All'] })],
+          parameters: [q('search', 'Matches name, brand, model or sub-category'), q('category', 'A category name from GET /api/categories/list, or All'), q('status', 'Active (use this in the app for assignable stock), Inactive, Low (running low — each item\'s own level), or leave out / All for both', { type: 'string', enum: ['Active', 'Inactive', 'Low', 'All'] })],
           responses: ok(arr(ref('Item'))),
         },
         post: {
@@ -553,6 +553,7 @@ export function buildSpec(serverUrl = '/') {
             specs: { type: 'object', additionalProperties: { type: 'string' }, example: { processor: 'Intel Core i5', ram: '16 GB', storage: '512 GB SSD' } },
             totalQuantity: { type: 'integer', example: 125 }, assignedQuantity: { type: 'integer', example: 82 }, availableQuantity: { type: 'integer', example: 43 },
             unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number' }, vendor: { type: 'string' },
+            lowStockAt: { type: 'integer', example: 5, description: 'Running low when this many or fewer are on the shelf. 0 = only when none are left, -1 = no alert. Leave out = default 5' }, lowStockLevel: { type: 'integer', example: 5, description: 'The level in use (lowStockAt or the default)' }, isLowStock: { type: 'boolean', description: 'On the shelf is at / below lowStockLevel' },
             purchaseDate: { type: 'string', format: 'date-time' }, warrantyUntil: { type: 'string', format: 'date-time' },
             description: { type: 'string' }, image: { type: 'string', example: 'http://192.168.20.214:5000/uploads/items/1731.jpg', description: 'Full link to the picture ("" = no picture)' },
             status: { type: 'string', enum: ['Active', 'Inactive'], example: 'Active', description: 'Inactive = retired, cannot be assigned' },

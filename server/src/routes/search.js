@@ -49,7 +49,7 @@ router.get(
         map: (i) => ({
           id: i._id, title: i.name,
           subtitle: [i.category, i.subCategory, `${i.availableQuantity} of ${i.totalQuantity} available`].filter(Boolean).join(' · '),
-          badge: i.status === 'Inactive' ? 'Inactive' : '', link: `/inventory?search=${encodeURIComponent(i.name)}`,
+          badge: i.status === 'Inactive' ? 'Inactive' : '', link: `/inventory?open=${i._id}`,
         }),
         more: `/inventory?search=${encodeURIComponent(q)}`,
       },
@@ -77,7 +77,7 @@ router.get(
         map: (r) => ({
           id: r._id, title: `${r.quantity > 1 ? `${r.quantity} × ` : ''}${r.itemName}`,
           subtitle: [r.damageType, r.employeeName ? `from ${r.employeeName}` : 'office stock', r.repair?.vendor].filter(Boolean).join(' · '),
-          badge: r.status, link: `/repairs?search=${encodeURIComponent(r.itemName)}`,
+          badge: r.status, link: `/repairs?open=${r._id}`,
         }),
         more: `/repairs?search=${encodeURIComponent(q)}`,
       },

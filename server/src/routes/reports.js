@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import Item, { AVAILABLE_EXPR } from '../models/Item.js';
+import Item, { AVAILABLE_EXPR, IS_LOW_EXPR, DEFAULT_LOW_STOCK } from '../models/Item.js';
 import Employee from '../models/Employee.js';
 import Department from '../models/Department.js';
 import Assignment, { CLOSED } from '../models/Assignment.js';
@@ -8,17 +8,17 @@ import { asyncHandler, pageParams, paged, pageArray } from '../utils/http.js';
 
 const router = Router();
 
-const LOW_LIMIT = 5; // "Running low" = this many or fewer on the shelf
+const LOW_LIMIT = DEFAULT_LOW_STOCK; // default "Running low" level; each item can set its own (lowStockAt)
 
 router.get(
   '/dashboard',
   asyncHandler(async (req, res) => {
-    const LOW = { status: { $ne: 'Inactive' }, $expr: { $lte: [AVAILABLE_EXPR, LOW_LIMIT] } };
+    const LOW = { status: { $ne: 'Inactive' }, $expr: IS_LOW_EXPR };
     const [byCategory, totals, employees, departments, activeAssignments, recent, lowStock, lowStockCount] = await Promise.all([
       Item.aggregate([
         { $match: { status: { $ne: 'Inactive' } } }, // retired (Inactive) items are not counted as stock
-        { $group: { _id: '$category', total: { $sum: '$totalQuantity' }, assigned: { $sum: '$assignedQuantity' }, repair: { $sum: { $ifNull: ['$outOfServiceQuantity', 0] } } } },
-        { $project: { _id: 0, category: '$_id', total: 1, assigned: 1, repair: 1, available: { $subtract: ['$total', { $add: ['$assigned', '$repair'] }] } } },
+        { $group: { _id: '$category', total: { $sum: '$totalQuantity' }, assigned: { $sum: '$assignedQuantity' }, repair: { $sum: { $ifNull: ['$outOfServiceQuantity', 0] } }, lowItems: { $sum: { $cond: [IS_LOW_EXPR, 1, 0] } } } },
+        { $project: { _id: 0, category: '$_id', total: 1, assigned: 1, repair: 1, lowItems: 1, available: { $subtract: ['$total', { $add: ['$assigned', '$repair'] }] } } },
         { $sort: { category: 1 } },
       ]),
       Item.aggregate([
@@ -57,13 +57,14 @@ router.get(
         total: c.total,
         withEmployees: c.assigned,
         damagedOrInRepair: c.repair || 0,
-        isLow: c.available <= LOW_LIMIT,
+        isLow: c.lowItems > 0,       // at least one item in this category is at / below its own low level
+        lowItems: c.lowItems,
       })),
 
       // "Running low" box, e.g. "LG 45 · Monitor · 1 left"
       runningLow: {
         count: lowStockCount,   // how many items are running low (all of them, not only the 10 listed)
-        threshold: LOW_LIMIT,   // "5 or fewer on the shelf"
+        threshold: LOW_LIMIT,   // default level; each item can have its own (alertAt)
         items: lowStock.map((i) => ({
           _id: i._id,
           name: i.name,
@@ -72,6 +73,7 @@ router.get(
           brand: i.brand,
           model: i.model,
           left: i.totalQuantity - i.assignedQuantity - (i.outOfServiceQuantity || 0), // "1 left"
+          alertAt: i.lowStockAt ?? LOW_LIMIT, // this item's low-stock level
           total: i.totalQuantity,
           withEmployees: i.assignedQuantity,
           unit: i.unit,

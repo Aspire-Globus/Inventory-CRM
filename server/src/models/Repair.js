@@ -60,6 +60,10 @@ const repairSchema = new mongoose.Schema(
       },
     ],
 
+    // Last automatic reminder (damaged & not sent / repair overdue) — see services/alerts.js
+    remindedAt: Date,
+    remindedStatus: String,
+
     result: {
       outcome: { type: String, enum: ['Repaired', 'Scrapped', 'Lost'] },
       date: Date,
