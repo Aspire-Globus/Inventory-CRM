@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose from 'mongoose'; 
 
 // Append-only log of every stock movement (assign / return / stock change).
 const activitySchema = new mongoose.Schema(

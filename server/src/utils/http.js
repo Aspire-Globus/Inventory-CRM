@@ -1,7 +1,8 @@
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, extra) {
     super(message);
     this.status = status;
+    this.extra = extra; // more keys for the JSON answer, e.g. { duplicateId }
   }
 }
 
@@ -26,7 +27,7 @@ export function errorHandler(err, req, res, _next) {
   if (err.name === 'CastError') return res.status(400).json({ message: `Invalid ${err.path}` });
   const status = err.status || 500;
   if (status === 500) console.error(err);
-  res.status(status).json({ message: err.message || 'Server error' });
+  res.status(status).json({ message: err.message || 'Server error', ...(err.extra || {}) });
 }
 
 export const fmtDay = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '—');

@@ -55,6 +55,38 @@ function lowLevel(v) {
   return n;
 }
 
+/* Same item = same category, sub-category and brand, the same model (or the same name), and the same specs.
+   Letter case and extra spaces don't matter. An item like this can't be added twice:
+   add stock to the existing one (or edit it) instead. */
+const norm = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+function sameSpecs(a = {}, b = {}) {
+  const x = a instanceof Map ? Object.fromEntries(a) : a || {};
+  const y = b instanceof Map ? Object.fromEntries(b) : b || {};
+  const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
+  return [...keys].every((k) => norm(x[k]) === norm(y[k]));
+}
+export async function findDuplicate(data, excludeId) {
+  if (!data.category || !data.name) return null;
+  const list = await Item.find({ category: { $regex: `^${escapeRegex(String(data.category).trim())}$`, $options: 'i' }, ...(excludeId && { _id: { $ne: excludeId } }) })
+    .select('-image').lean();
+  return list.find(
+    (i) =>
+      norm(i.subCategory) === norm(data.subCategory) &&
+      norm(i.brand) === norm(data.brand) &&
+      ((norm(data.model) && norm(i.model) === norm(data.model)) || norm(i.name) === norm(data.name)) &&
+      sameSpecs(i.specs, data.specs)
+  ) || null;
+}
+function duplicateError(dup) {
+  const avail = dup.totalQuantity - dup.assignedQuantity - (dup.outOfServiceQuantity || 0);
+  return new HttpError(
+    409,
+    `"${dup.name}" already exists in inventory (Total ${dup.totalQuantity}, ${avail} available${dup.status === 'Inactive' ? ', Inactive' : ''}). ` +
+      `Add stock to it or edit it instead of adding it again.`,
+    { duplicateId: dup._id, duplicateName: dup.name }
+  );
+}
+
 // Unit price is required: on create always; on edit whenever it is sent (it can't be cleared)
 function checkPrice(b, creating) {
   const v = b.unitPrice;
@@ -179,6 +211,8 @@ router.post(
     if (!Number.isInteger(total) || total < 0) throw new HttpError(400, 'Total quantity must be a whole number');
     checkPrice(req.body, true);
     await checkCategory(req.body.category ?? '');
+    const dup = await findDuplicate(pick(req.body));
+    if (dup) throw duplicateError(dup); // never two rows for the same item
     const item = await Item.create({ ...pick(req.body), totalQuantity: total, assignedQuantity: 0 });
     await Activity.create({ type: 'STOCK_ADD', item: item._id, itemName: item.name, quantity: total, notes: 'Item created' });
     await notify(req, {
@@ -211,6 +245,9 @@ router.put(
     const update = pick(req.body);
     Object.keys(update).forEach((k) => update[k] === undefined && delete update[k]);
     if (update.category !== before.category) await checkCategory(update.category);
+    // Editing must not turn this item into a copy of another one
+    const dup = await findDuplicate({ ...before, ...update, specs: update.specs ?? before.specs }, item._id);
+    if (dup) throw duplicateError(dup);
 
     if (req.body.totalQuantity !== undefined) {
       const total = Number(req.body.totalQuantity);
