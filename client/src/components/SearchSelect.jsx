@@ -5,8 +5,9 @@ import Icon from './Icons.jsx';
  * A dropdown you can type into to filter (for long lists: employees, items).
  * options: [{ value, label, sub?, disabled? }]  — label is shown and searched; sub is a second grey line (also searched);
  *          disabled options are shown greyed out and can't be picked (e.g. out of stock)
+ * action: { label, onClick(typedText) } — an extra button at the bottom of the list, e.g. "+ Add new item"
  */
-export default function SearchSelect({ options = [], value, onChange, placeholder = 'Search…', loading, emptyText = 'Nothing found', required, disabled, autoFocus }) {
+export default function SearchSelect({ options = [], value, onChange, placeholder = 'Search…', loading, emptyText = 'Nothing found', required, disabled, autoFocus, action }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
@@ -97,6 +98,16 @@ export default function SearchSelect({ options = [], value, onChange, placeholde
                 {o.sub && <span className="text-[12.5px] text-muted">{o.sub}</span>}
               </button>
             ))
+          )}
+          {action && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { const t = text.trim(); setOpen(false); setText(''); input.current?.blur(); action.onClick(t); }}
+              className="sticky bottom-0 -mb-1 w-full flex items-center gap-2 px-3 py-2.5 border-0 border-t border-line bg-white text-left text-[13.5px] font-semibold text-brand cursor-pointer hover:bg-[#E6F2EF]"
+            >
+              <Icon name="plus" size={15} /> {action.label}
+            </button>
           )}
         </div>
       )}

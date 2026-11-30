@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, today } from '../api.js';
 import Icon from '../components/Icons.jsx';
-import { Field, useAsync, useToast } from '../components/ui.jsx';
+import { Field, Modal, useAsync, useToast } from '../components/ui.jsx';
 import { useCrm } from '../components/Crm.jsx';
 import { tw } from '../components/tw.js';
 import SearchSelect from '../components/SearchSelect.jsx';
+import { useAuth } from '../auth.jsx';
+import { ItemForm } from './Inventory.jsx';
 
 const EMPTY_EMP = { code: '', name: '', designation: '', location: '' };
 
@@ -35,6 +37,16 @@ export default function AssignPage() {
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState(null);
   const timer = useRef();
+  // "+ Add new inventory item" from the Item dropdown: add it to Inventory, then it's chosen here to assign
+  const { can } = useAuth();
+  const canAddItem = can('inventory');
+  const [addingItem, setAddingItem] = useState(false);
+  const onItemAdded = async (saved) => {
+    setAddingItem(false);
+    await reloadItems();
+    setItemId(saved._id);
+    setQuantity(1); // the form already said "Item added to inventory"; it's now chosen below
+  };
 
   // Prefill from ?employee=EMP-00125 (e.g. "Assign item" from an employee page)
   useEffect(() => {
@@ -331,15 +343,24 @@ export default function AssignPage() {
           <hr className="border-0 border-t border-line my-1" />
 
           <Field label="Item" required>
+            <div className="flex flex-col gap-1">
             <SearchSelect
               options={itemOptions}
               value={itemId}
               onChange={setItemId}
               loading={!items}
               placeholder="Search item by name, brand or category…"
-              emptyText="No item matches"
+              emptyText={canAddItem ? 'No item matches — add it below' : 'No item matches'}
               required
+              action={canAddItem ? { label: 'Add new inventory item', onClick: () => setAddingItem(true) } : undefined}
             />
+            {canAddItem && items && (
+              <span className="text-[12px] text-muted">
+                Not in the list?{' '}
+                <button type="button" className="p-0 border-0 bg-transparent text-brand font-medium cursor-pointer hover:underline" onClick={() => setAddingItem(true)}>Add a new item</button>
+              </span>
+            )}
+            </div>
           </Field>
           <Field label="Quantity" required hint={item ? `${item.availableQuantity} ${item.unit} available` : undefined}>
             <input
@@ -368,6 +389,12 @@ export default function AssignPage() {
           </div>
         </form>
       </section>
+
+      {addingItem && (
+        <Modal title="Add Inventory Item" onClose={() => setAddingItem(false)} width={820}>
+          <ItemForm existing={items || []} onSaved={onItemAdded} onCancel={() => setAddingItem(false)} />
+        </Modal>
+      )}
     </div>
   );
 }

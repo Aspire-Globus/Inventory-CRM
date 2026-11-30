@@ -104,26 +104,35 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel }) {
       const { lowOff, ...rest } = form;
       const body = { ...rest, specs, totalQuantity: Number(form.totalQuantity), lowStockAt: lowOff ? -1 : Math.max(0, Number(form.lowStockAt) || 0) };
 
-      // Same item already in inventory? Offer to add the quantity to its stock instead of a duplicate row
-      if (!editing) {
-        const norm = (v) => String(v || '').trim().toLowerCase();
-        const sameSpecs = (a = {}, b = {}) => {
-          const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-          return [...keys].every((k) => norm(a[k]) === norm(b[k]));
-        };
-        const dup = existing.find(
-          (i) =>
-            i.category === form.category &&
-            norm(i.brand) === norm(form.brand) &&
-            norm(i.subCategory) === norm(form.subCategory) &&
-            (norm(i.model) === norm(form.model) || norm(i.name) === norm(form.name)) &&
-            sameSpecs(i.specs, specs)
-        );
-        if (dup && confirm(`"${dup.name}" already exists (Total ${dup.totalQuantity}).\n\nOK = add ${body.totalQuantity} to its stock\nCancel = create as a separate item`)) {
-          await api.addStock(dup._id, { quantity: body.totalQuantity, notes: [form.vendor && `Vendor: ${form.vendor}`, form.description].filter(Boolean).join(' — ') || 'Stock added' });
-          toast(`Added ${body.totalQuantity} to existing ${dup.name}`);
-          return onSaved(dup);
+      // The same item can't be added twice (same category, sub-category, brand, model or name, and specs).
+      // New item that already exists -> offer to add the quantity to its stock. Edit -> can't become a copy of another item.
+      const norm = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+      const sameSpecs = (a = {}, b = {}) => {
+        const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+        return [...keys].every((k) => norm(a?.[k]) === norm(b?.[k]));
+      };
+      const dup = existing.find(
+        (i) =>
+          i._id !== initial?._id &&
+          norm(i.category) === norm(form.category) &&
+          norm(i.brand) === norm(form.brand) &&
+          norm(i.subCategory) === norm(form.subCategory) &&
+          ((norm(form.model) && norm(i.model) === norm(form.model)) || norm(i.name) === norm(form.name)) &&
+          sameSpecs(i.specs, specs)
+      );
+      if (dup) {
+        const inactive = dup.status === 'Inactive' ? ' It is Inactive — make it Active from its ⋮ menu first.' : '';
+        if (editing) {
+          toast(`"${dup.name}" already exists with these details — you can't make this item a copy of it.`, 'error');
+          return;
         }
+        if (!inactive && Number(body.totalQuantity) > 0 && confirm(`"${dup.name}" is already in inventory (Total ${dup.totalQuantity}, ${dup.availableQuantity} available).\n\nThe same item can't be added again.\n\nOK = add ${body.totalQuantity} to its stock\nCancel = go back`)) {
+          const updated = await api.addStock(dup._id, { quantity: body.totalQuantity, notes: [form.vendor && `Vendor: ${form.vendor}`, form.description].filter(Boolean).join(' — ') || 'Stock added' });
+          toast(`Added ${body.totalQuantity} to existing ${dup.name}`);
+          return onSaved(updated?._id ? updated : dup);
+        }
+        if (inactive || !(Number(body.totalQuantity) > 0)) toast(`"${dup.name}" is already in inventory — use Add stock or Edit on it.${inactive}`, 'error');
+        return;
       }
       const payload = toFormData(body, imageFile, editing && !form.image && !!initial.image);
       const saved = editing ? await api.updateItem(initial._id, payload) : await api.createItem(payload);
