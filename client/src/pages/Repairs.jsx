@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, downloadCSV, fmtDate } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import Icon from '../components/Icons.jsx';
@@ -34,6 +34,25 @@ export default function Repairs() {
   const [dialog, setDialog] = useState(null); // { type: 'send'|'result'|'scrap'|'view'|'report', repair? }
   const [view, setView] = useState('board'); // board = 3 columns, list = full history table
   const [reloadKey, setReloadKey] = useState(0);
+  // Opened from a notification / search / another page with the record already chosen:
+  //   ?open=<repairId>   -> its history      ?send=<repairId>  -> "Send to repair" form
+  //   ?result=<repairId> -> "Got it back"    ?report=<itemId>  -> "Mark as damaged or lost" with that item
+  const [urlParams, setUrlParams] = useSearchParams();
+  useEffect(() => {
+    const keys = ['open', 'send', 'result', 'report'].filter((k) => urlParams.get(k));
+    if (!keys.length) return;
+    const k = keys[0];
+    const id = urlParams.get(k);
+    const next = new URLSearchParams(urlParams);
+    keys.forEach((x) => next.delete(x));
+    setUrlParams(next, { replace: true }); // a refresh doesn't open it again
+    if (k === 'report') { setDialog({ type: 'report', itemId: id }); return; }
+    api.repair(id).then((r) => {
+      // The form only if that step still applies; otherwise just show the record
+      const type = k === 'send' && r.status === 'Damaged' ? 'send' : k === 'result' && r.status === 'In repair' ? 'result' : 'view';
+      setDialog({ type, repair: r });
+    }).catch(() => {});
+  }, [urlParams]); // eslint-disable-line react-hooks/exhaustive-deps
   const onAction = (a) => (a.type === 'list' ? setView('list') : setDialog(a));
   const { data: departments } = useAsync(api.departments);
   const { data: sum, reload: reloadSum } = useAsync(api.repairSummary);
@@ -200,7 +219,7 @@ export default function Repairs() {
 
       {dialog?.type === 'report' && (
         <Modal title="Mark as damaged or lost" onClose={close} width={500}>
-          <ReportDamageForm onCancel={close} onDone={done} />
+          <ReportDamageForm itemId={dialog.itemId || ''} onCancel={close} onDone={done} />
         </Modal>
       )}
       {dialog?.type === 'send' && (

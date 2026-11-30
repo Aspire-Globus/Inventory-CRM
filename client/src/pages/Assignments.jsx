@@ -184,7 +184,7 @@ export default function Assignments() {
                         return (
                           <>
                             {a.outstandingQuantity > 0 && good > 0 && <small className="block mt-0.5 text-[11.5px] text-muted">{good} returned to stock</small>}
-                            {damaged > 0 && <Link to="/repairs" className="block mt-0.5 text-[11.5px] text-warn underline">{damaged} damaged</Link>}
+                            {damaged > 0 && <Link to={`/repairs?search=${encodeURIComponent(a.itemName)}`} className="block mt-0.5 text-[11.5px] text-warn underline">{damaged} damaged</Link>}
                             {lost > 0 && <small className="block mt-0.5 text-[11.5px] text-danger">{lost} lost</small>}
                           </>
                         );

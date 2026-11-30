@@ -4,6 +4,7 @@ import { api, fmtDate } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import Icon from '../components/Icons.jsx';
 import ReturnForm from '../components/ReturnForm.jsx';
+import { ReportDamageForm } from '../components/RepairForms.jsx';
 import { Empty, Modal, StatusBadge, assignmentStatus, useAsync } from '../components/ui.jsx';
 import { EmployeeForm, initials } from './Employees.jsx';
 import { useCrm } from '../components/Crm.jsx';
@@ -19,6 +20,8 @@ export default function EmployeeDetail() {
   const navigate = useNavigate();
   const [tab, setTab] = useState('assigned');
   const [returning, setReturning] = useState(null);
+  const [damaging, setDamaging] = useState(null); // report damage / loss for one of this employee's items
+  const canRepair = can('inventory');
   const [editing, setEditing] = useState(false);
   const { data, loading, error, reload } = useAsync(() => api.employee(id), [id]);
 
@@ -110,10 +113,17 @@ export default function EmployeeDetail() {
                       </td>
                       <td>{fmtDate(a.issueDate)}</td>
                       <td className="text-muted">{a.notes || '—'}</td>
-                      <td className="text-right">
-                        <button className={tw.btnSm} onClick={() => setReturning(a)}>
-                          <Icon name="undo" size={14} /> Return
-                        </button>
+                      <td className="text-right whitespace-nowrap">
+                        <span className="inline-flex gap-1.5">
+                          <button className={tw.btnSm} onClick={() => setReturning(a)}>
+                            <Icon name="undo" size={14} /> Return
+                          </button>
+                          {canRepair && (
+                            <button className={tw.btnSm} onClick={() => setDamaging(a)} title="Report this item damaged or lost (employee and item already filled in)">
+                              <Icon name="alert" size={14} /> Damaged / lost
+                            </button>
+                          )}
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -172,6 +182,11 @@ export default function EmployeeDetail() {
           ))}
       </section>
 
+      {damaging && (
+        <Modal title="Mark as damaged or lost" onClose={() => setDamaging(null)} width={500}>
+          <ReportDamageForm assignment={damaging} onCancel={() => setDamaging(null)} onDone={() => { setDamaging(null); reload(); }} />
+        </Modal>
+      )}
       {returning && (
         <Modal title="Return Item" onClose={() => setReturning(null)} width={520}>
           <ReturnForm assignment={returning} onCancel={() => setReturning(null)} onDone={() => { setReturning(null); reload(); }} />

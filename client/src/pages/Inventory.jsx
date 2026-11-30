@@ -66,6 +66,9 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel }) {
     totalQuantity: initial?.totalQuantity ?? '',
     unit: initial?.unit || 'pcs',
     unitPrice: initial?.unitPrice ?? '',
+    // Running low at: this many or fewer on the shelf (-1 = no alert). Default 5.
+    lowStockAt: initial?.lowStockAt != null && initial.lowStockAt >= 0 ? initial.lowStockAt : 5,
+    lowOff: initial?.lowStockAt === -1,
     vendor: initial?.vendor || '',
     purchaseDate: toDateInput(initial?.purchaseDate),
     warrantyUntil: toDateInput(initial?.warrantyUntil),
@@ -98,7 +101,8 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel }) {
     try {
       // Only send specs that belong to the chosen category / sub-category and have a value
       const specs = Object.fromEntries(specFields.map((f) => [f.key, form.specs[f.key]]).filter(([, v]) => v !== undefined && v !== ''));
-      const body = { ...form, specs, totalQuantity: Number(form.totalQuantity) };
+      const { lowOff, ...rest } = form;
+      const body = { ...rest, specs, totalQuantity: Number(form.totalQuantity), lowStockAt: lowOff ? -1 : Math.max(0, Number(form.lowStockAt) || 0) };
 
       // Same item already in inventory? Offer to add the quantity to its stock instead of a duplicate row
       if (!editing) {
@@ -226,6 +230,17 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel }) {
           </Field>
           <Field label="Warranty Until">
             <input type="date" value={form.warrantyUntil} onChange={set('warrantyUntil')} min={form.purchaseDate || undefined} />
+          </Field>
+          <Field
+            label="Low stock alert at"
+            hint={form.lowOff ? 'No low-stock alert for this item.' : Number(form.lowStockAt) === 0 ? 'Alert only when none are left.' : `Alert when ${form.lowStockAt || 0} or fewer are on the shelf.`}
+          >
+            <div className="flex items-center gap-3">
+              <input type="number" min="0" step="1" className="!w-24" value={form.lowOff ? '' : form.lowStockAt} disabled={form.lowOff} onChange={(e) => setForm((f) => ({ ...f, lowStockAt: e.target.value }))} placeholder="—" />
+              <label className="flex items-center gap-1.5 text-[13px] text-muted cursor-pointer whitespace-nowrap">
+                <input type="checkbox" className="!w-auto" checked={form.lowOff} onChange={(e) => setForm((f) => ({ ...f, lowOff: e.target.checked }))} /> No alert
+              </label>
+            </div>
           </Field>
         </div>
       </div>
@@ -402,7 +417,7 @@ function UsagePanel({ item }) {
         <span><strong>{people.length}</strong> <span className="text-muted">{people.length === 1 ? 'employee' : 'employees'}</span></span>
         <span><strong>{deps.length}</strong> <span className="text-muted">{deps.length === 1 ? 'department' : 'departments'}</span></span>
         <span><strong className="text-ok">{item.availableQuantity}</strong> <span className="text-muted">available</span></span>
-        {item.outOfServiceQuantity > 0 && <Link to="/repairs"><strong className="text-warn">{item.outOfServiceQuantity}</strong> <span className="text-muted">damaged / in repair</span></Link>}
+        {item.outOfServiceQuantity > 0 && <Link to={`/repairs?search=${encodeURIComponent(item.name)}`}><strong className="text-warn">{item.outOfServiceQuantity}</strong> <span className="text-muted">damaged / in repair</span></Link>}
       </div>
 
       {/* Fixed height: departments on the left, employees on the right (both scroll) */}
@@ -466,7 +481,8 @@ export default function Inventory() {
   const [category, setCategory] = useState('All');
   useUrlParam('search', setSearch); // from the global search
   useUrlParam('category', setCategory);
-  const [status, setStatus] = useState('Active'); // Active | Inactive | All
+  const [status, setStatus] = useState('Active'); // Active | Inactive | Low | All
+  useUrlParam('status', setStatus); // e.g. /inventory?status=Low from the Dashboard
   const [openId, setOpenId] = useState(null); // expanded row
   const [modal, setModal] = useState(null); // {type, item}
   // /inventory?add=<Category> (from Manage Categories): open "Add Inventory Item" with that category chosen
@@ -480,15 +496,40 @@ export default function Inventory() {
     setUrlParams(next, { replace: true }); // so a refresh doesn't open it again
   }, [urlParams]); // eslint-disable-line react-hooks/exhaustive-deps
   const { data: items, loading, error, reload } = useAsync(api.items);
+  // Opened from another page with an item already chosen:
+  //   ?stock=<id>  -> "Add stock" form for that item (Dashboard → Running low)
+  //   ?damage=<id> -> "Mark damaged / lost" form for that item
+  //   ?open=<id>   -> show that item in the list (global search)
+  useEffect(() => {
+    if (!items) return;
+    const keys = ['stock', 'damage', 'open'].filter((k) => urlParams.get(k));
+    if (!keys.length) return;
+    const next = new URLSearchParams(urlParams);
+    keys.forEach((k) => {
+      const item = items.find((i) => i._id === urlParams.get(k));
+      next.delete(k);
+      if (!item) return;
+      if (k === 'stock') setModal({ type: 'stock', item });
+      else if (k === 'damage') setModal({ type: 'damage', item });
+      else {
+        setSearch(item.name);
+        setStatus(item.status === 'Inactive' ? 'Inactive' : 'Active');
+        setCategory('All');
+        if (item.assignedQuantity > 0) setOpenId(item._id);
+      }
+    });
+    setUrlParams(next, { replace: true });
+  }, [items, urlParams]); // eslint-disable-line react-hooks/exhaustive-deps
   const { names, list: catList, specSummary, icon } = useCategories();
 
   // Category cards: newest category first (same order as Manage Categories)
   const summary = useMemo(() => {
     const m = {};
     (items || []).filter((i) => i.status !== 'Inactive').forEach((i) => {
-      m[i.category] ??= { category: i.category, total: 0, available: 0 };
+      m[i.category] ??= { category: i.category, total: 0, available: 0, lowItems: 0 };
       m[i.category].total += i.totalQuantity;
       m[i.category].available += i.availableQuantity;
+      if (i.isLowStock) m[i.category].lowItems += 1; // each item's own alert level
     });
     const newest = newestFirst(catList).map((c) => c.name);
     const order = [...newest, ...Object.keys(m).filter((c) => !newest.includes(c))];
@@ -499,7 +540,7 @@ export default function Inventory() {
     () => (items || []).filter(
       (i) =>
         (category === 'All' || i.category === category) &&
-        (status === 'All' || (i.status || 'Active') === status) &&
+        (status === 'All' || (status === 'Low' ? i.isLowStock : (i.status || 'Active') === status)) &&
         i.name.toLowerCase().includes(search.toLowerCase())
     ),
     [items, category, status, search]
@@ -562,6 +603,7 @@ export default function Inventory() {
             </div>
             <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
               <option value="Active">Active items</option>
+              <option value="Low">Running low</option>
               <option value="Inactive">Inactive items</option>
               <option value="All">All statuses</option>
             </select>
@@ -626,8 +668,9 @@ export default function Inventory() {
                         </small>
                       )}
                     </td>
-                    <td className={`text-right tabular-nums font-semibold ${i.availableQuantity > 0 ? 'text-ok' : 'text-danger'}`}>
+                    <td className={`text-right tabular-nums font-semibold ${i.availableQuantity <= 0 ? 'text-danger' : i.isLowStock ? 'text-warn' : 'text-ok'}`}>
                       {i.availableQuantity}
+                      {i.isLowStock && <small className="block text-[11.5px] font-normal text-warn whitespace-nowrap" title={`Alert level: ${i.lowStockLevel} or fewer`}>Low · alert at {i.lowStockLevel}</small>}
                       {i.outOfServiceQuantity > 0 && <small className="block text-[11.5px] font-normal text-warn whitespace-nowrap">{i.outOfServiceQuantity} in repair</small>}
                     </td>
                     <td>{i.unit}</td>

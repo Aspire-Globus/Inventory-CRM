@@ -6,7 +6,7 @@ import GlobalSearch from './GlobalSearch.jsx';
 import { useAuth } from '../auth.jsx';
 import { initials } from '../pages/Employees.jsx';
 import { api } from '../api.js';
-import { timeAgo } from '../pages/Notifications.jsx';
+import { notificationLink, timeAgo } from '../pages/Notifications.jsx';
 import { tw } from './tw.js';
 
 // The Aspire mark: an asset tag with its punched hole
@@ -109,8 +109,8 @@ function NotificationBell() {
               latest.map((n) => (
                 <Link
                   key={n._id}
-                  to="/notifications"
-                  onClick={() => setOpen(false)}
+                  to={notificationLink(n) || '/notifications'}
+                  onClick={() => { setOpen(false); if (!n.read) { api.markRead(n._id).catch(() => {}); setCount((c) => Math.max(0, c - 1)); setLatest((l) => l.map((x) => (x._id === n._id ? { ...x, read: true } : x))); } }}
                   className={`flex flex-col gap-0.5 px-4 py-2.5 border-b border-line text-[13px] leading-snug !text-ink hover:no-underline hover:bg-paper ${n.read ? '' : 'bg-brand-soft'}`}
                 >
                   <span className="[overflow-wrap:anywhere]">{n.message}</span>
@@ -156,7 +156,7 @@ function UserMenu() {
         <div className="absolute right-0 top-[52px] z-20 min-w-[200px] p-1.5 bg-white border border-line rounded-xl shadow-pop animate-pop [&>*]:flex [&>*]:w-full [&>*]:items-center [&>*]:gap-2.5 [&>*]:px-2.5 [&>*]:py-2 [&>*]:rounded-md [&>*]:text-ink [&>*:hover]:bg-paper [&>*:hover]:no-underline">
           <Link to="/profile" onClick={() => setOpen(false)}><Icon name="users" size={15} /> My profile</Link>
           {can('users') && <Link to="/users" onClick={() => setOpen(false)}><Icon name="edit" size={15} /> Manage users</Link>}
-          <button className="!text-danger" onClick={() => { logout(); navigate('/login'); }}><Icon name="arrow" size={15} /> Log out</button>
+          <button className="!text-danger" onClick={() => { logout(); navigate('/login'); }}><Icon name="logout" size={15} /> Log out</button>
         </div>
       )}
     </div>
@@ -166,7 +166,7 @@ function UserMenu() {
 export default function Layout() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
-  const { can } = useAuth();
+  const { can, logout } = useAuth();
   const { pathname } = useLocation();
   // Badge on "Repairs": items still Damaged or In repair.
   // Refreshed on page change, right after anything is saved, and every minute (other users' changes).
@@ -213,6 +213,17 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
+        {/* Log out — always at the bottom of the side menu */}
+        <div className="mt-auto px-3 pt-4 pb-5 border-t border-white/10">
+          <button
+            type="button"
+            onClick={() => { setOpen(false); logout(); navigate('/login'); }}
+            className="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg font-medium text-left text-pine-text bg-transparent border-0 cursor-pointer transition-colors hover:bg-pine-2 hover:text-white"
+          >
+            <Icon name="logout" size={19} />
+            Log out
+          </button>
+        </div>
       </aside>
       {open && <div className="fixed inset-0 z-[25] bg-black/35 md:hidden" onClick={() => setOpen(false)} />}
       <div className="flex-1 min-w-0 flex flex-col">

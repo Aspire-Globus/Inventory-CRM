@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import Icon from '../components/Icons.jsx';
 import { Empty, useAsync, useToast } from '../components/ui.jsx';
@@ -22,7 +23,19 @@ const ACTION = {
   repaired: { label: 'Repaired', cls: 'bg-ok-soft text-ok', icon: 'check' },
   not_repaired: { label: 'Not repaired', cls: 'bg-warn-soft text-warn', icon: 'undo' },
   scrapped: { label: 'Scrapped', cls: 'bg-danger-soft text-danger', icon: 'trash' },
+  low_stock: { label: 'Low stock', cls: 'bg-warn-soft text-warn', icon: 'box', open: 'Add stock' },
+  repair_pending: { label: 'Not sent for repair', cls: 'bg-warn-soft text-warn', icon: 'alert', open: 'Send to repair' },
+  repair_overdue: { label: 'Repair overdue', cls: 'bg-danger-soft text-danger', icon: 'wrench', open: 'Update repair' },
 };
+
+/** Where a notification opens (with the right form / record already chosen). */
+export function notificationLink(n) {
+  if (n.meta?.link) return n.meta.link;
+  if (!n.entityId || ['deleted', 'purged'].includes(n.action)) return null;
+  if (n.entity === 'Item') return `/inventory?open=${n.entityId}`;
+  if (n.entity === 'Repair') return `/repairs?open=${n.entityId}`;
+  return null;
+}
 
 export const timeAgo = (d) => {
   const s = Math.floor((Date.now() - new Date(d)) / 1000);
@@ -58,6 +71,11 @@ export function NotificationItem({ n, open, onToggle }) {
             <div><dt>Record</dt><dd>{n.entity}{n.entityName ? `: ${n.entityName}` : ''}</dd></div>
             {n.meta?.notes && <div><dt>Notes</dt><dd>{n.meta.notes}</dd></div>}
           </dl>
+          {notificationLink(n) && (
+            <Link to={notificationLink(n)} className={`${tw.btn} !py-1.5 !px-3 !text-[13px] mb-2.5`}>
+              <Icon name="arrow" size={14} /> {a.open || 'Open'}
+            </Link>
+          )}
           {n.changes?.length > 0 && (
             <table className="w-full border-collapse [&_th]:bg-paper [&_th]:font-semibold [&_th:not(.text-right)]:text-left [&_th]:text-[12.5px] [&_th]:text-muted [&_th]:px-3.5 [&_th]:py-2.5 [&_th]:whitespace-nowrap [&_th]:border-y [&_th]:border-line [&_th:first-child]:border-l [&_th:first-child]:rounded-tl-lg [&_th:last-child]:border-r [&_th:last-child]:rounded-tr-lg [&_td]:px-3.5 [&_td]:py-3 [&_td]:border-b [&_td]:border-line [&_td]:align-middle [&_tbody_tr:hover]:bg-[#F8F9F7] [&_tr.selected]:!bg-brand-soft [&_tr.clickable]:cursor-pointer [&_input[type=checkbox]]:w-4 [&_input[type=checkbox]]:h-4 [&_input[type=checkbox]]:cursor-pointer [&_input[type=checkbox]:disabled]:opacity-35 [&_input[type=checkbox]:disabled]:cursor-not-allowed [&_th]:!py-1.5 [&_td]:!py-1.5 [&_td]:!px-2.5 [&_th]:!px-2.5 [&_td]:text-[13px] [&_td]:bg-white">
               <thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead>

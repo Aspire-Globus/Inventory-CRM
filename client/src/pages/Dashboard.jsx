@@ -5,6 +5,7 @@ import { Empty, useAsync } from '../components/ui.jsx';
 import { tw } from '../components/tw.js';
 import { PageSkeleton } from '../components/Skeleton.jsx';
 import { useCategories } from '../categories.jsx';
+import { useAuth } from '../auth.jsx';
 
 // Stock per category: Total, In use (with employees) and Available (on the shelf)
 export function CategoryCards({ data }) {
@@ -15,14 +16,15 @@ export function CategoryCards({ data }) {
       {data.map((c) => {
         const inUse = c.assigned ?? c.total - c.available - (c.repair || 0);
         const usedPct = c.total ? Math.round((inUse / c.total) * 100) : 0;
-        const low = c.available <= 5;
+        // Low = at least one item in this category is at / below its own alert level
+        const low = c.lowItems != null ? c.lowItems > 0 : c.available <= 5;
         return (
           <div key={c.category} className={`${tw.card} relative p-5 pl-6 overflow-hidden`}>
             <span className={`absolute inset-y-0 left-0 w-1.5 ${low ? 'bg-warn' : 'bg-brand'}`} />
             <div className="flex items-center gap-2 text-ink">
               <Icon name={cats?.icon(c.category) || c.category} size={18} className="text-brand" />
               <span className="flex-1 text-[14px] font-semibold truncate">{c.category === 'System' ? 'Systems' : c.category}</span>
-              {low && <span className="ml-auto px-2 py-0.5 rounded-md bg-warn-soft text-warn text-[11px] font-semibold">Low stock</span>}
+              {low && <span className="ml-auto px-2 py-0.5 rounded-md bg-warn-soft text-warn text-[11px] font-semibold whitespace-nowrap">{c.lowItems > 1 ? `${c.lowItems} low` : 'Low stock'}</span>}
             </div>
             <div className="mt-4 grid grid-cols-3 gap-2 text-center">
               <div>
@@ -54,6 +56,8 @@ export function CategoryCards({ data }) {
 
 export default function Dashboard() {
   const { data, loading, error } = useAsync(api.dashboard);
+  const { can } = useAuth();
+  const canStock = can('inventory');
 
   if (loading) return <PageSkeleton />;
   if (error) return <div className="card bg-white border border-line rounded-xl shadow-panel p-6 text-danger">Could not reach the server: {error.message}</div>;
@@ -124,7 +128,7 @@ export default function Dashboard() {
         <section className={tw.card}>
           <div className={tw.cardHead}>
             <h2>Running low</h2>
-            <span className="text-[13px] text-muted">5 or fewer on the shelf</span>
+            <Link to="/inventory?status=Low" className="text-[13px] text-brand font-medium">View all</Link>
           </div>
           {lowStock.length ? (
             <table className={`${tw.table} [&_td]:!px-5`}>
@@ -133,13 +137,23 @@ export default function Dashboard() {
                   <tr key={i._id}>
                     <td>{i.name}</td>
                     <td className="text-muted">{i.category}</td>
-                    <td className="text-right tabular-nums text-danger">{i.availableQuantity} left</td>
+                    <td className="text-right tabular-nums text-danger whitespace-nowrap">
+                      {i.availableQuantity} left
+                      <small className="block text-[11px] text-muted font-normal">alert at {i.lowStockLevel ?? 5}</small>
+                    </td>
+                    {canStock && (
+                      <td className="text-right w-0">
+                        <Link to={`/inventory?stock=${i._id}`} className={`${tw.btn} !py-1 !px-2.5 !text-[12.5px] whitespace-nowrap`} title="Add stock (item already selected)">
+                          <Icon name="plus" size={14} /> Add stock
+                        </Link>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
           ) : (
-            <Empty>Every item has more than 5 on the shelf.</Empty>
+            <Empty>Nothing is running low.</Empty>
           )}
         </section>
       </div>
