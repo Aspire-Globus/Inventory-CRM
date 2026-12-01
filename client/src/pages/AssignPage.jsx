@@ -7,7 +7,7 @@ import { useCrm } from '../components/Crm.jsx';
 import { tw } from '../components/tw.js';
 import SearchSelect from '../components/SearchSelect.jsx';
 import { useAuth } from '../auth.jsx';
-import { ItemForm } from './Inventory.jsx';
+import { AddStock, ItemForm } from './Inventory.jsx';
 
 const EMPTY_EMP = { code: '', name: '', designation: '', location: '' };
 
@@ -41,6 +41,20 @@ export default function AssignPage() {
   const { can } = useAuth();
   const canAddItem = can('inventory');
   const [addingItem, setAddingItem] = useState(false);
+  // Add stock to an existing item (out of stock, or found while adding a "new" one), then assign it
+  const [stockItem, setStockItem] = useState(null);
+  const onStockAdded = async (updated) => {
+    setStockItem(null);
+    setAddingItem(false);
+    await reloadItems();
+    setItemId(updated._id);
+    setQuantity(1);
+  };
+  const pickItem = (id) => {
+    setItemId(id);
+    const picked = items?.find((i) => i._id === id);
+    if (picked && picked.availableQuantity < 1 && canAddItem) setStockItem(picked); // nothing on the shelf: add stock first
+  };
   const onItemAdded = async (saved) => {
     setAddingItem(false);
     await reloadItems();
@@ -145,16 +159,17 @@ export default function AssignPage() {
   };
 
   const item = items?.find((i) => i._id === itemId);
-  // Item dropdown: active items, in-stock first; name + brand/model + category searchable, out of stock greyed out
+  // Item dropdown: active items, in-stock first; name + brand/model + category searchable.
+  // Out-of-stock items can still be picked when you can add stock: picking one opens "Add stock" for it.
   const itemOptions = (items || [])
     .filter((i) => i.status !== 'Inactive')
     .sort((a, b) => (b.availableQuantity > 0) - (a.availableQuantity > 0) || a.name.localeCompare(b.name))
     .map((i) => ({
       value: i._id,
       label: i.name,
-      sub: [i.category, i.subCategory, i.brand && i.brand !== i.name ? i.brand : '', i.availableQuantity > 0 ? `${i.availableQuantity} ${i.unit || 'pcs'} available` : 'Out of stock']
+      sub: [i.category, i.subCategory, i.brand && i.brand !== i.name ? i.brand : '', i.availableQuantity > 0 ? `${i.availableQuantity} ${i.unit || 'pcs'} available` : canAddItem ? 'Out of stock — pick to add stock' : 'Out of stock']
         .filter(Boolean).join(' · '),
-      disabled: i.availableQuantity < 1,
+      disabled: i.availableQuantity < 1 && !canAddItem,
     }));
   const tooMany = item && Number(quantity) > item.availableQuantity;
   const employeeReady = departmentId && emp.code.trim() && emp.name.trim() && (lookup.state === 'found' || lookup.state === 'new');
@@ -347,7 +362,7 @@ export default function AssignPage() {
             <SearchSelect
               options={itemOptions}
               value={itemId}
-              onChange={setItemId}
+              onChange={pickItem}
               loading={!items}
               placeholder="Search item by name, brand or category…"
               emptyText={canAddItem ? 'No item matches — add it below' : 'No item matches'}
@@ -356,6 +371,13 @@ export default function AssignPage() {
             />
             {canAddItem && items && (
               <span className="text-[12px] text-muted">
+                {item && item.availableQuantity < 1 && (
+                  <>
+                    <span className="text-danger font-medium">Out of stock</span> —{' '}
+                    <button type="button" className="p-0 border-0 bg-transparent text-brand font-medium cursor-pointer hover:underline" onClick={() => setStockItem(item)}>Add stock</button>
+                    {' · '}
+                  </>
+                )}
                 Not in the list?{' '}
                 <button type="button" className="p-0 border-0 bg-transparent text-brand font-medium cursor-pointer hover:underline" onClick={() => setAddingItem(true)}>Add a new item</button>
               </span>
@@ -392,7 +414,12 @@ export default function AssignPage() {
 
       {addingItem && (
         <Modal title="Add Inventory Item" onClose={() => setAddingItem(false)} width={820}>
-          <ItemForm existing={items || []} onSaved={onItemAdded} onCancel={() => setAddingItem(false)} />
+          <ItemForm existing={items || []} onSaved={onItemAdded} onCancel={() => setAddingItem(false)} onAddStock={(i) => { setAddingItem(false); setStockItem(i); }} />
+        </Modal>
+      )}
+      {stockItem && (
+        <Modal title={`Add Stock — ${stockItem.name}`} onClose={() => setStockItem(null)} width={520}>
+          <AddStock item={stockItem} onDone={onStockAdded} onCancel={() => setStockItem(null)} />
         </Modal>
       )}
     </div>

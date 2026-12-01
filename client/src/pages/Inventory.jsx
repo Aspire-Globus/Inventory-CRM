@@ -52,7 +52,7 @@ function Pick({ value, options, onChange, placeholder = 'Select…', required, d
 
 const toDateInput = (d) => (d ? String(d).slice(0, 10) : '');
 
-export function ItemForm({ initial, existing = [], onSaved, onCancel }) {
+export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock }) {
   const toast = useToast();
   const editing = Boolean(initial?._id);
   const [imageFile, setImageFile] = useState(null); // new picture chosen (sent as a file)
@@ -82,6 +82,14 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel }) {
   const cfg = cats.byName(form.category) || { subCategories: [], brands: [], fields: [] };
   // Spec fields for this category; fields marked "Show for" appear only for those sub-categories
   const specFields = cats.fieldsFor(form.category, form.subCategory);
+  // Existing items of the same kind (category + sub-category + brand) — offered for "Add stock" on a new item
+  const low = (v) => String(v ?? '').trim().toLowerCase();
+  const sameKind = editing || !form.category || !form.subCategory || (cfg.brands.length > 0 && !form.brand)
+    ? []
+    : existing
+        .filter((i) => low(i.category) === low(form.category) && low(i.subCategory) === low(form.subCategory) && low(i.brand) === low(form.brand))
+        .sort((a, b) => (a.status === 'Inactive') - (b.status === 'Inactive') || a.name.localeCompare(b.name));
+  const specLine = (i) => cats.specSummary?.(i) || i.model || '';
 
   const update = (patch) =>
     setForm((f) => {
@@ -179,6 +187,31 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel }) {
             <input value={form.model} onChange={set('model')} placeholder="e.g. Latitude 5550" disabled={!form.category} />
           </Field>
         </div>
+        {/* Already have this kind of item (same category + sub-category + brand)? Add stock to it
+            instead of creating it again (no new row, no picture to upload again). */}
+        {sameKind.length > 0 && (
+          <div className="flex flex-col gap-2 p-3.5 rounded-xl border border-warn/40 bg-warn-soft">
+            <div className="text-[13.5px] font-semibold text-ink">
+              Already in inventory: {sameKind.length === 1 ? 'this item exists' : `${sameKind.length} ${form.brand} ${form.subCategory} items exist`} — add stock instead of creating it again
+            </div>
+            {sameKind.slice(0, 5).map((i) => (
+              <div key={i._id} className="flex items-center gap-3 px-3 py-2 rounded-lg bg-white border border-line">
+                <span className="flex-1 min-w-0">
+                  <span className="block font-medium truncate">{i.name}{i.status === 'Inactive' && <span className="ml-1.5 text-[11.5px] text-muted">(Inactive)</span>}</span>
+                  <span className="block text-[12px] text-muted truncate">
+                    {[specLine(i), `Total ${i.totalQuantity}`, i.availableQuantity > 0 ? `${i.availableQuantity} available` : 'Out of stock'].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+                {onAddStock && i.status !== 'Inactive' && (
+                  <button type="button" className={tw.btnSmPrimary} onClick={() => onAddStock(i)}>
+                    <Icon name="plus" size={14} /> Add stock
+                  </button>
+                )}
+              </div>
+            ))}
+            <span className="text-[12px] text-muted">Only a different model or different specs is a new item.</span>
+          </div>
+        )}
         <Field label="Item Name" required hint={!nameTouched ? 'Auto-filled from brand + model — you can edit it.' : undefined}>
           <input
             value={form.name}
@@ -298,7 +331,7 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel }) {
   );
 }
 
-function AddStock({ item: fixedItem, items = [], onDone, onCancel }) {
+export function AddStock({ item: fixedItem, items = [], onDone, onCancel }) {
   const toast = useToast();
   const [itemId, setItemId] = useState(fixedItem?._id || '');
   const [qty, setQty] = useState('');
@@ -311,9 +344,9 @@ function AddStock({ item: fixedItem, items = [], onDone, onCancel }) {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.addStock(item._id, { quantity: Number(qty), notes });
+      const updated = await api.addStock(item._id, { quantity: Number(qty), notes });
       toast(`Added ${qty} ${item.unit} to ${item.name}`);
-      onDone();
+      onDone(updated?._id ? updated : item);
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -721,7 +754,13 @@ export default function Inventory() {
 
       {modal?.type === 'form' && (
         <Modal title={modal.item ? 'Edit Inventory Item' : 'Add Inventory Item'} onClose={close} width={820}>
-          <ItemForm initial={modal.item || (modal.category ? { category: modal.category } : undefined)} existing={items || []} onSaved={done} onCancel={close} />
+          <ItemForm
+            initial={modal.item || (modal.category ? { category: modal.category } : undefined)}
+            existing={items || []}
+            onSaved={done}
+            onCancel={close}
+            onAddStock={(item) => setModal({ type: 'stock', item })}
+          />
         </Modal>
       )}
       {modal?.type === 'import' && (
