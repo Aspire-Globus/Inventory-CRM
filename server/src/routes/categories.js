@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import Category from '../models/Category.js';
 import Item from '../models/Item.js';
+import Repair from '../models/Repair.js';
 import Assignment from '../models/Assignment.js';
 import { DEFAULT_CATEGORIES } from '../models/categoryDefaults.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
@@ -316,6 +317,7 @@ router.put(
     if (data.name !== before.name) {
       moved = (await Item.updateMany({ category: before.name }, { category: data.name })).modifiedCount;
       await Assignment.updateMany({ category: before.name }, { category: data.name });
+      await Repair.updateMany({ category: before.name }, { category: data.name }); // repair records show the new name too
     }
 
     const changes = [];

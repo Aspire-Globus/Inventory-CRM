@@ -6,6 +6,7 @@ import Activity from '../models/Activity.js';
 import { asyncHandler, HttpError, escapeRegex, pageParams, paged, pageArray } from '../utils/http.js';
 import { diff, notify } from '../services/audit.js';
 import { itemForm, removeUpload } from '../middleware/upload.js';
+import { syncItemCopies } from '../services/itemCopies.js';
 import { importRows, same, toDate, toNumber, txt } from '../utils/importRows.js';
 
 // If saving fails, delete the image file that was just uploaded
@@ -245,6 +246,8 @@ router.put(
     const before = plain(item);
     const report = async (updated) => {
       if (before.image !== updated.image) removeUpload(before.image); // picture replaced: delete the old file
+      // Name / category changed: update the copies in assignments, repairs and history
+      if (before.name !== updated.name || before.category !== updated.category) await syncItemCopies(updated);
       const changes = diff(before, plain(updated), ITEM_FIELDS);
       if (changes.length)
         await notify(req, {

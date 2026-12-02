@@ -33,6 +33,7 @@ import { errorHandler } from './utils/http.js';
 import { UPLOAD_ROOT } from './middleware/upload.js';
 import { fullPictureUrls, rememberBaseUrl } from './utils/urls.js';
 import { migrateInlinePictures } from './services/pictures.js';
+import { syncAllItemCopies } from './services/itemCopies.js';
 
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/inventory_system';
@@ -165,6 +166,7 @@ mongoose
     await syncAssignments();
     startCrmSync(); // employees & departments from the CRM (when CRM_BASE_URL + SERVICE_API_KEY are set)
     await migrateInlinePictures().catch((err) => console.warn('Picture clean-up skipped:', err.message));
+    await syncAllItemCopies().catch((err) => console.warn('Item name sync skipped:', err.message)); // old edits -> current names
   })
   .catch((err) => {
     console.error('MongoDB connection failed:', err.message, '— check MONGODB_URI and Atlas Network Access (allow this server\'s IP)');
