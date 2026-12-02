@@ -6,7 +6,7 @@
    GET /api/export/assignments        -> who holds what (?status=Assigned|Returned|Transferred|all, default all)
    GET /api/export/employees          -> employees with how many items they hold
    GET /api/export/repairs            -> damaged / in repair / repaired / scrapped / lost
-   Add ?format=csv for a CSV file (opens in Excel); JSON otherwise.
+   Answers with a CSV file (opens in Excel) by default; add ?format=json for JSON.
    Optional ?from=YYYY-MM-DD&to=YYYY-MM-DD (by issue / report / created date).
 
    The key is set in the server's environment as EXPORT_API_KEY (several keys: separate with commas).
@@ -53,7 +53,7 @@ function csv(rows) {
 }
 
 function send(req, res, name, rows) {
-  if (String(req.query.format).toLowerCase() === 'csv') {
+  if (String(req.query.format || 'csv').toLowerCase() !== 'json') { // CSV unless ?format=json
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${name}-${day(new Date())}.csv"`);
     return res.send(csv(rows));
@@ -113,8 +113,8 @@ const EXPORTS = {
 
 router.get('/', (req, res) =>
   res.json({
-    exports: Object.keys(EXPORTS).map((k) => ({ name: k, json: `/api/export/${k}`, csv: `/api/export/${k}?format=csv` })),
-    options: { format: 'csv | json (default)', from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', status: 'assignments: Assigned | Returned | Transferred | all; inventory: Active | Inactive | all' },
+    exports: Object.keys(EXPORTS).map((k) => ({ name: k, csv: `/api/export/${k}`, json: `/api/export/${k}?format=json` })),
+    options: { format: 'csv (default) | json', from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', status: 'assignments: Assigned | Returned | Transferred | all; inventory: Active | Inactive | all' },
   })
 );
 

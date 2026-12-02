@@ -281,7 +281,7 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock
                 ? 'No low-stock alert for this item.'
                 : Number(form.lowStockPercent) === 0
                   ? 'Alert only when none are left.'
-                  : `Alert when ${form.lowStockPercent || 0}% of the total or less is on the shelf${Number(form.totalQuantity) > 0 ? ` (${Math.floor((Number(form.totalQuantity) * Number(form.lowStockPercent || 0)) / 100)} of ${form.totalQuantity} or fewer)` : ''}.`
+                  : `Alert when ${form.lowStockPercent || 0}% of the total or less is on the shelf${Number(form.totalQuantity) > 0 ? ` (${Math.floor((Number(form.totalQuantity) * Number(form.lowStockPercent || 0)) / 100 + 0.5 + 1e-9)} of ${form.totalQuantity} or fewer)` : ''}.`
             }
           >
             <div className="flex items-center gap-3">

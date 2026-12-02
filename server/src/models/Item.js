@@ -42,30 +42,34 @@ export const AVAILABLE_EXPR = {
 
 export const DEFAULT_LOW_PERCENT = Math.min(100, Math.max(0, Number(process.env.LOW_STOCK_PERCENT ?? 20)));
 export const LOW_PERCENT_EXPR = { $ifNull: ['$lowStockPercent', DEFAULT_LOW_PERCENT] };
-// Running low: on the shelf <= percent of total (e.g. 2 of 10 at 20%). Off when percent is -1 (or old lowStockAt -1).
+// Low level as a whole number: percent of total, rounded (.5 goes up) — e.g. 20% of 3 = 0.6 -> 1, of 12 = 2.4 -> 2
+const LOW_COUNT_EXPR = { $floor: { $add: [{ $divide: [{ $multiply: ['$totalQuantity', LOW_PERCENT_EXPR] }, 100] }, 0.5] } };
+// Running low: on the shelf <= that count (e.g. 2 of 10 at 20%). Off when percent is -1 (or old lowStockAt -1).
 export const IS_LOW_EXPR = {
   $and: [
     { $gt: ['$totalQuantity', 0] },
     { $gte: [LOW_PERCENT_EXPR, 0] },
     { $ne: [{ $ifNull: ['$lowStockAt', 0] }, -1] },
-    { $lte: [{ $multiply: [AVAILABLE_EXPR, 100] }, { $multiply: ['$totalQuantity', LOW_PERCENT_EXPR] }] },
+    { $lte: [AVAILABLE_EXPR, LOW_COUNT_EXPR] },
   ],
 };
 
+// Same rounding as LOW_COUNT_EXPR (.5 up). Small epsilon so e.g. 2.5 computed as 2.4999… still rounds up.
+const lowCount = (total, pct) => Math.floor((total * pct) / 100 + 0.5 + 1e-9);
 const lowPercentOf = (i) => (i.lowStockAt === -1 ? -1 : i.lowStockPercent ?? DEFAULT_LOW_PERCENT);
 itemSchema.virtual('lowStockPercentLevel').get(function () {
   return lowPercentOf(this); // the % in use (-1 = no alert)
 });
 itemSchema.virtual('lowStockLevel').get(function () {
   const pct = lowPercentOf(this);
-  return pct < 0 ? null : Math.floor((this.totalQuantity * pct) / 100); // = "low at this many or fewer"
+  return pct < 0 ? null : lowCount(this.totalQuantity, pct); // = "low at this many or fewer"
 });
 itemSchema.virtual('stockPercent').get(function () {
   return this.totalQuantity > 0 ? Math.round((this.availableQuantity / this.totalQuantity) * 100) : 0; // % of total on the shelf
 });
 itemSchema.virtual('isLowStock').get(function () {
   const pct = lowPercentOf(this);
-  return this.status !== 'Inactive' && pct >= 0 && this.totalQuantity > 0 && this.availableQuantity * 100 <= this.totalQuantity * pct;
+  return this.status !== 'Inactive' && pct >= 0 && this.totalQuantity > 0 && this.availableQuantity <= lowCount(this.totalQuantity, pct);
 });
 
 // Speed up the inventory list and category / low-stock filters

@@ -67,7 +67,7 @@ export function buildSpec(serverUrl = '/') {
       { name: 'CRM', description: 'Employees and departments come from the CRM (crm.aspireglobus.com) when CRM_BASE_URL and SERVICE_API_KEY are set on the server. They are synced once when the server starts, and again whenever someone runs POST /api/crm/sync (the Sync now button). There is no timer. While the link is on, adding / editing / deleting employees or departments here returns **409** — change them in the CRM. Assigning by Employee ID looks the person up in the CRM if they are not synced yet.' },
       { name: 'Notifications', description: 'Change log for administrators. You only see changes made by **other** users — your own changes are never in your list or unread count.' },
       { name: 'Recycle Bin' },
-      { name: 'Export', description: 'Read-only export for other systems. **No login** — send the API key in the `x-api-key` header (Authorize → apiKey). The key is the server setting `EXPORT_API_KEY`. Add `?format=csv` for an Excel-ready CSV file.' },
+      { name: 'Export', description: 'Read-only export for other systems. **No login** — send the API key in the `x-api-key` header (Authorize → apiKey). The key is the server setting `EXPORT_API_KEY`. Answers with an Excel-ready **CSV file by default**; add `?format=json` for JSON.' },
       { name: 'System' },
     ],
     paths: {
@@ -84,8 +84,8 @@ export function buildSpec(serverUrl = '/') {
           {
             get: {
               tags: ['Export'], summary: `Export ${name}`, description: summary, security: [{ apiKey: [] }],
-              parameters: [q('format', 'json (default) or csv'), ...params],
-              responses: { 200: { description: 'JSON `{ exportedAt, count, data: [...] }` or a CSV file' }, 401: { description: 'Missing or wrong API key' }, 503: { description: 'EXPORT_API_KEY is not set on the server' } },
+              parameters: [q('format', 'csv (default) or json'), ...params],
+              responses: { 200: { description: 'A CSV file (default), or with ?format=json: `{ exportedAt, count, data: [...] }`' }, 401: { description: 'Missing or wrong API key' }, 503: { description: 'EXPORT_API_KEY is not set on the server' } },
             },
           },
         ])
