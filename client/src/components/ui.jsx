@@ -62,7 +62,7 @@ export function ActionMenu({ actions }) {
 
   const open = () => {
     const r = btnRef.current.getBoundingClientRect();
-    const MENU_W = 200;
+    const MENU_W = 230;
     const estH = items.length * 38 + 12;
     const below = window.innerHeight - r.bottom;
     const top = below < estH + 8 && r.top > estH + 8 ? r.top - estH - 4 : r.bottom + 4;
@@ -102,7 +102,7 @@ export function ActionMenu({ actions }) {
         createPortal(
           <div
             ref={menuRef}
-            style={{ top: pos.top, left: pos.left, width: 200 }}
+            style={{ top: pos.top, left: pos.left, width: 230 }}
             className="menu fixed z-[70] p-1.5 text-left bg-white border border-line rounded-xl shadow-pop animate-pop [&>button]:flex [&>button]:items-center [&>button]:gap-2.5 [&>button]:w-full [&>button]:px-2.5 [&>button]:py-2 [&>button]:rounded-md [&>button]:border-0 [&>button]:bg-transparent [&>button]:cursor-pointer [&>button]:text-ink [&>button]:text-[14px] [&>button:hover]:bg-paper [&>button.danger]:text-danger"
             role="menu"
             onClick={(e) => e.stopPropagation()}
@@ -111,9 +111,12 @@ export function ActionMenu({ actions }) {
               <button
                 key={a.label}
                 role="menuitem"
-                className={a.danger ? 'danger' : ''}
+                className={`${a.danger ? 'danger' : ''} ${a.disabled ? '!cursor-not-allowed !text-muted opacity-70 hover:!bg-transparent' : ''}`}
+                aria-disabled={a.disabled || undefined}
+                title={a.title}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (a.disabled) return; // shown greyed with a reason, can't be used
                   setPos(null);
                   a.onClick();
                 }}

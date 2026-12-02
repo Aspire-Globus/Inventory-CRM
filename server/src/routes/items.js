@@ -20,7 +20,7 @@ const cleanup = (fn) => async (req, res, next) => {
 
 const ITEM_FIELDS = [
   ['name', 'Name'], ['category', 'Category'], ['subCategory', 'Sub-category'], ['brand', 'Brand'], ['model', 'Model'],
-  ['specs', 'Specifications'], ['totalQuantity', 'Total quantity'], ['unit', 'Unit'], ['unitPrice', 'Unit price'], ['lowStockAt', 'Low stock alert at', (v) => (v == null ? 'Default' : v < 0 ? 'Off' : `${v} or fewer`)],
+  ['specs', 'Specifications'], ['totalQuantity', 'Total quantity'], ['unit', 'Unit'], ['unitPrice', 'Unit price'], ['lowStockPercent', 'Low stock alert at', (v) => (v == null ? 'Default' : v < 0 ? 'Off' : `${v}% of total`)],
   ['vendor', 'Vendor'], ['purchaseDate', 'Purchase date'], ['warrantyUntil', 'Warranty until'],
   ['description', 'Description'], ['image', 'Image', (v) => (v ? 'Image' : '—')], ['status', 'Status'],
 ];
@@ -40,13 +40,24 @@ const pick = (b) => ({
   purchaseDate: b.purchaseDate || null,
   warrantyUntil: b.warrantyUntil || null,
   unitPrice: b.unitPrice === '' || b.unitPrice == null ? undefined : Number(b.unitPrice),
-  lowStockAt: lowLevel(b.lowStockAt),
+  lowStockPercent: lowPercent(b.lowStockPercent),
+  // Setting the % replaces the older count setting
+  lowStockAt: b.lowStockPercent !== undefined && b.lowStockPercent !== '' ? null : lowLevel(b.lowStockAt),
   description: b.description,
   image: b.image,
   status: ['Active', 'Inactive'].includes(b.status) ? b.status : undefined,
 });
 
-// Low-stock level: whole number 0+, or -1 / "off" = never alert. Empty = keep / default.
+// Low-stock %: 0–100 (alert when on the shelf is this % of the total or less), or -1 / "off" = never.
+function lowPercent(v) {
+  if (v === undefined || v === null || v === '') return undefined;
+  if (v === 'off' || v === false) return -1;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < -1 || n > 100) throw new HttpError(400, 'Low stock alert must be a percent from 0 to 100, or -1 for no alert');
+  return Math.round(n);
+}
+
+// Older low-stock level (count): whole number 0+, or -1 / "off" = never alert. Empty = keep / default.
 function lowLevel(v) {
   if (v === undefined || v === null || v === '') return undefined;
   if (v === 'off' || v === false) return -1;
@@ -230,6 +241,7 @@ router.put(
   asyncHandler(cleanup(async (req, res) => {
     const item = await Item.findById(req.params.id);
     if (!item) throw new HttpError(404, 'Item not found');
+    if (item.status === 'Inactive') throw new HttpError(400, `${item.name} is Inactive — make it Active before changing it`);
     const before = plain(item);
     const report = async (updated) => {
       if (before.image !== updated.image) removeUpload(before.image); // picture replaced: delete the old file
@@ -391,6 +403,7 @@ router.post(
 router.post(
   '/:id/stock',
   asyncHandler(async (req, res) => {
+    await mustBeActive(req.params.id);
     const qty = Number(req.body.quantity);
     if (!Number.isInteger(qty) || qty < 1) throw new HttpError(400, 'Quantity must be at least 1');
     const item = await Item.findByIdAndUpdate(req.params.id, { $inc: { totalQuantity: qty } }, { new: true });
@@ -406,6 +419,14 @@ router.post(
   })
 );
 
+// Inactive items are frozen: no assigning, stock changes, edits or damage reports until made Active again
+async function mustBeActive(id) {
+  const item = await Item.findById(id).select('name status').lean();
+  if (!item) throw new HttpError(404, 'Item not found');
+  if (item.status === 'Inactive') throw new HttpError(400, `${item.name} is Inactive — make it Active first`);
+  return item;
+}
+
 // Activate / deactivate. Inventory items are never deleted — an Inactive item keeps its history
 // but can't be assigned to anyone until it is made Active again.
 router.patch(
@@ -417,6 +438,9 @@ router.patch(
     if (!item) throw new HttpError(404, 'Item not found');
     const before = item.status || 'Active';
     if (before === status) return res.json(await withDetails(item));
+    // Can't retire an item while employees still hold it — get it returned first
+    if (status === 'Inactive' && item.assignedQuantity > 0)
+      throw new HttpError(400, `${item.name} can't be made Inactive: ${item.assignedQuantity} ${item.unit} still with employees. Get it returned first.`);
     item.status = status;
     await item.save();
     await notify(req, {

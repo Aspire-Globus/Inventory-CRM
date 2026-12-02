@@ -24,6 +24,7 @@ import userRoutes from './routes/users.js';
 import User from './models/User.js';
 import trashRoutes from './routes/trash.js';
 import notificationRoutes from './routes/notifications.js';
+import exportRoutes from './routes/export.js';
 import { requireAuth, requirePerm, writePerm, forgetUsers } from './middleware/auth.js';
 import swaggerUi from 'swagger-ui-express';
 import { buildSpec } from './docs/openapi.js';
@@ -95,6 +96,7 @@ app.use('/api/reports', requireAuth, reportRoutes);
 app.use('/api/users', requireAuth, requirePerm('users'), userRoutes);
 app.use('/api/trash', requireAuth, requirePerm('recycleBin'), trashRoutes);
 app.use('/api/notifications', requireAuth, requirePerm('notifications'), notificationRoutes);
+app.use('/api/export', exportRoutes); // read-only export for other systems: needs the x-api-key header (EXPORT_API_KEY)
 // API documentation for the mobile app and other integrations
 app.get('/api/openapi.json', (req, res) => res.json(buildSpec(`${req.protocol}://${req.get('host')}`)));
 app.get('/api/brand/icon.svg', (req, res) => res.type('image/svg+xml').send(ICON_SVG));

@@ -1,7 +1,7 @@
 /* Automatic alerts (bell + Notifications page, shown to everyone with the Notifications permission):
 
-   1. Low stock — an item drops to its own "Low stock alert at" level (default 5; 0 = only when none left;
-      -1 = never). Sent once; it can alert again only after the stock went back above the level.
+   1. Low stock — what's on the shelf drops to the item's "Low stock alert at" % of its total or less
+      (default 20%; -1 = never). Sent once; it can alert again only after the stock went back above the level.
    2. Damaged but not sent — a damaged item has waited REPAIR_REMIND_DAYS (default 3) without being sent
       for repair (or scrapped). Repeats every REPAIR_REMIND_DAYS until its status changes.
    3. Repair overdue — an item in repair is past its "Expected back" date (or, with no date, has been away
@@ -28,7 +28,7 @@ export async function checkLowStock() {
       await notify(null, {
         action: 'low_stock', entity: 'Item', entityName: `${low.length} items`,
         message: `${low.length} items are running low on stock`,
-        changes: low.slice(0, 15).map((i) => ({ field: i.name, from: `alert at ${i.lowStockLevel}`, to: `${i.availableQuantity} left` })),
+        changes: low.slice(0, 15).map((i) => ({ field: i.name, from: `alert at ${i.lowStockPercentLevel}%`, to: `${i.availableQuantity} of ${i.totalQuantity} left (${i.stockPercent}%)` })),
         meta: { link: '/inventory?status=Low' },
       });
     } else {
@@ -36,10 +36,10 @@ export async function checkLowStock() {
         const left = i.availableQuantity;
         await notify(null, {
           action: 'low_stock', entity: 'Item', entityId: i._id, entityName: i.name,
-          message: left <= 0 ? `${i.name} is out of stock — none left on the shelf` : `${i.name} is running low — only ${left} ${i.unit} left on the shelf`,
+          message: left <= 0 ? `${i.name} is out of stock — none left on the shelf` : `${i.name} is running low — only ${left} of ${i.totalQuantity} ${i.unit} left (${i.stockPercent}%)`,
           changes: [
             { field: 'On the shelf', from: '—', to: `${left} ${i.unit}` },
-            { field: 'Alert level', from: '—', to: i.lowStockLevel === 0 ? 'when none are left' : `${i.lowStockLevel} or fewer` },
+            { field: 'Alert level', from: '—', to: `${i.lowStockPercentLevel}% of total (${i.lowStockLevel} or fewer)` },
             { field: 'Category', from: '—', to: i.category },
             { field: 'With employees', from: '—', to: String(i.assignedQuantity) },
           ],

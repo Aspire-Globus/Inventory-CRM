@@ -25,7 +25,7 @@ const ITEM_FORM = {
     name: { type: 'string', example: 'LG 27UL' }, category: { type: 'string', example: 'Monitor' }, subCategory: { type: 'string', example: 'LED' },
     brand: { type: 'string', example: 'LG' }, model: { type: 'string', example: '27UL' },
     specs: { type: 'string', example: '{"size":"27 inch"}', description: 'JSON string (keys from GET /api/categories/forms)' },
-    totalQuantity: { type: 'integer', example: 3 }, unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number', example: 65000, description: 'Required' }, lowStockAt: { type: 'integer', example: 5, description: 'Running low when this many or fewer are on the shelf. 0 = only when none are left, -1 = no alert. Leave out = default 5' },
+    totalQuantity: { type: 'integer', example: 3 }, unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number', example: 65000, description: 'Required' }, lowStockPercent: { type: 'integer', example: 20, description: 'Running low when what is on the shelf is this % of the total or less. 0 = only when none are left, -1 = no alert. Leave out = default 20' },
     vendor: { type: 'string' }, purchaseDate: { type: 'string', format: 'date' }, warrantyUntil: { type: 'string', format: 'date' },
     description: { type: 'string' },
     image: { type: 'string', format: 'binary', description: 'Picture file (max 5 MB). Leave out to keep the current one.' },
@@ -67,9 +67,30 @@ export function buildSpec(serverUrl = '/') {
       { name: 'CRM', description: 'Employees and departments come from the CRM (crm.aspireglobus.com) when CRM_BASE_URL and SERVICE_API_KEY are set on the server. They are synced once when the server starts, and again whenever someone runs POST /api/crm/sync (the Sync now button). There is no timer. While the link is on, adding / editing / deleting employees or departments here returns **409** — change them in the CRM. Assigning by Employee ID looks the person up in the CRM if they are not synced yet.' },
       { name: 'Notifications', description: 'Change log for administrators. You only see changes made by **other** users — your own changes are never in your list or unread count.' },
       { name: 'Recycle Bin' },
+      { name: 'Export', description: 'Read-only export for other systems. **No login** — send the API key in the `x-api-key` header (Authorize → apiKey). The key is the server setting `EXPORT_API_KEY`. Add `?format=csv` for an Excel-ready CSV file.' },
       { name: 'System' },
     ],
     paths: {
+      // ---------------- Export (API key) ----------------
+      '/api/export': { get: { tags: ['Export'], summary: 'What can be exported', security: [{ apiKey: [] }], responses: ok({ type: 'object' }) } },
+      ...Object.fromEntries(
+        [
+          ['inventory', 'Every item with stock numbers (total, with employees, damaged / in repair, available, % available, running low)', [q('status', 'Active | Inactive | all (default all)')]],
+          ['assignments', 'Who holds what: issued, returned, holding, status', [q('status', 'Assigned | Returned | Transferred | all (default all)'), q('from', 'Issue date from (YYYY-MM-DD)'), q('to', 'Issue date to (YYYY-MM-DD)')]],
+          ['employees', 'Employees with how many items each holds', []],
+          ['repairs', 'Damaged / in repair / repaired / scrapped / lost', [q('from', 'Reported from (YYYY-MM-DD)'), q('to', 'Reported to (YYYY-MM-DD)')]],
+        ].map(([name, summary, params]) => [
+          `/api/export/${name}`,
+          {
+            get: {
+              tags: ['Export'], summary: `Export ${name}`, description: summary, security: [{ apiKey: [] }],
+              parameters: [q('format', 'json (default) or csv'), ...params],
+              responses: { 200: { description: 'JSON `{ exportedAt, count, data: [...] }` or a CSV file' }, 401: { description: 'Missing or wrong API key' }, 503: { description: 'EXPORT_API_KEY is not set on the server' } },
+            },
+          },
+        ])
+      ),
+
       // ---------------- System ----------------
       '/api/health': {
         get: { tags: ['System'], summary: 'Server and database status', security: [], responses: ok({ type: 'object', properties: { ok: { type: 'boolean' }, db: { type: 'boolean' } } }) },
@@ -441,7 +462,7 @@ export function buildSpec(serverUrl = '/') {
             totals: { type: 'object', properties: { total: { type: 'integer' }, assigned: { type: 'integer' }, available: { type: 'integer' }, items: { type: 'integer' } } },
             byCategory: arr({ type: 'object', properties: { category: { type: 'string' }, total: { type: 'integer' }, assigned: { type: 'integer' }, available: { type: 'integer' } } }),
             employees: { type: 'integer' }, departments: { type: 'integer' }, activeAssignments: { type: 'integer' },
-            recent: arr(ref('Activity')), lowStock: arr(ref('Item')), lowStockCount: { type: 'integer', example: 3, description: 'How many items have 5 or fewer on the shelf (lowStock lists up to 10 of them)' },
+            recent: arr(ref('Activity')), lowStock: arr(ref('Item')), lowStockCount: { type: 'integer', example: 3, description: 'How many items are running low (20% of total or less, or each item\'s own %). lowStock lists up to 10, lowest first' },
           } }),
         },
       },
@@ -495,7 +516,10 @@ export function buildSpec(serverUrl = '/') {
     },
 
     components: {
-      securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
+      securitySchemes: {
+        bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key', description: 'Export API key (server setting EXPORT_API_KEY)' },
+      },
       schemas: {
         Repair: {
           type: 'object',
@@ -553,7 +577,7 @@ export function buildSpec(serverUrl = '/') {
             specs: { type: 'object', additionalProperties: { type: 'string' }, example: { processor: 'Intel Core i5', ram: '16 GB', storage: '512 GB SSD' } },
             totalQuantity: { type: 'integer', example: 125 }, assignedQuantity: { type: 'integer', example: 82 }, availableQuantity: { type: 'integer', example: 43 },
             unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number' }, vendor: { type: 'string' },
-            lowStockAt: { type: 'integer', example: 5, description: 'Running low when this many or fewer are on the shelf. 0 = only when none are left, -1 = no alert. Leave out = default 5' }, lowStockLevel: { type: 'integer', example: 5, description: 'The level in use (lowStockAt or the default)' }, isLowStock: { type: 'boolean', description: 'On the shelf is at / below lowStockLevel' },
+            lowStockPercent: { type: 'integer', example: 20, description: 'Running low at this % of total or less (-1 = no alert; leave out = default 20)' }, lowStockPercentLevel: { type: 'integer', example: 20, description: 'The % in use' }, lowStockLevel: { type: 'integer', example: 2, description: 'The same as a count: low at this many or fewer' }, stockPercent: { type: 'integer', example: 15, description: '% of total on the shelf' }, isLowStock: { type: 'boolean' },
             purchaseDate: { type: 'string', format: 'date-time' }, warrantyUntil: { type: 'string', format: 'date-time' },
             description: { type: 'string' }, image: { type: 'string', example: 'http://192.168.20.214:5000/uploads/items/1731.jpg', description: 'Full link to the picture ("" = no picture)' },
             status: { type: 'string', enum: ['Active', 'Inactive'], example: 'Active', description: 'Inactive = retired, cannot be assigned' },

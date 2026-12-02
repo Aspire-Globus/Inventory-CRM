@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, downloadCSV, fmtDate, today } from '../api.js';
 import { useAuth } from '../auth.jsx';
@@ -86,7 +86,21 @@ export default function Assignments() {
   const { data: departments } = useAsync(api.departments);
   const { data, loading, error, reload } = useAsync(() => api.assignments({ status, search, department }), [status, search, department]);
 
-  const { sorted, sort, toggle } = useSort(data || [], { key: 'issueDate', dir: 'desc' });
+  // Newest first: the latest assignment day, then the exact time it was saved — counting top-ups
+  // (more of the same item added to an employee's existing record) as new.
+  const rows = useMemo(
+    () =>
+      (data || []).map((a) => {
+        const stamps = [
+          `${String(a.issueDate).slice(0, 10)}|${a.createdAt || ''}`,
+          ...(a.additions || []).map((x) => `${String(x.date).slice(0, 10)}|${x.createdAt || x.date}`),
+        ];
+        const last = a.additions?.length ? a.additions[a.additions.length - 1] : null;
+        return { ...a, latestAt: stamps.sort().pop(), lastAddition: last };
+      }),
+    [data]
+  );
+  const { sorted, sort, toggle } = useSort(rows, { key: 'latestAt', dir: 'desc' });
   const sel = useSelection(sorted, canReturn);
   const pg = usePagination(sorted);
   const th = (label, field, className) => <SortTh label={label} field={field} sort={sort} onSort={toggle} className={className} />;
@@ -142,7 +156,7 @@ export default function Assignments() {
               <thead>
                 <tr>
                   <CheckAll sel={sel} />
-                  {th('Issue Date', 'issueDate')}
+                  {th('Issue Date', 'latestAt')}
                   {th('Item', 'itemName')}
                   {th('Employee', 'employeeName')}
                   {th('Department', 'departmentName')}
@@ -157,7 +171,10 @@ export default function Assignments() {
                 {pg.pageRows.map((a) => (
                   <tr key={a._id} className={sel.selected.has(a._id) ? 'selected' : ''}>
                     <CheckCell sel={sel} id={a._id} disabled={!canReturn(a)} />
-                    <td>{fmtDate(a.issueDate)}</td>
+                    <td className="whitespace-nowrap">
+                      {fmtDate(a.issueDate)}
+                      {a.lastAddition && <small className="block text-[11.5px] text-brand" title="More of this item was added to the same employee">+{a.lastAddition.quantity} on {fmtDate(a.lastAddition.date)}</small>}
+                    </td>
                     <td className="whitespace-nowrap">{a.itemName}<small className="text-muted block">{a.category}</small></td>
                     <td className="whitespace-nowrap">
                       <Link to={`/employees/${a.employeeCode}`}>{a.employeeName}</Link>

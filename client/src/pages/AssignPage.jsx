@@ -8,6 +8,7 @@ import { tw } from '../components/tw.js';
 import SearchSelect from '../components/SearchSelect.jsx';
 import { useAuth } from '../auth.jsx';
 import { AddStock, ItemForm } from './Inventory.jsx';
+import { useCategories } from '../categories.jsx';
 
 const EMPTY_EMP = { code: '', name: '', designation: '', location: '' };
 
@@ -40,6 +41,7 @@ export default function AssignPage() {
   // "+ Add new inventory item" from the Item dropdown: add it to Inventory, then it's chosen here to assign
   const { can } = useAuth();
   const canAddItem = can('inventory');
+  const cats = useCategories();
   const [addingItem, setAddingItem] = useState(false);
   // Add stock to an existing item (out of stock, or found while adding a "new" one), then assign it
   const [stockItem, setStockItem] = useState(null);
@@ -161,16 +163,25 @@ export default function AssignPage() {
   const item = items?.find((i) => i._id === itemId);
   // Item dropdown: active items, in-stock first; name + brand/model + category searchable.
   // Out-of-stock items can still be picked when you can add stock: picking one opens "Add stock" for it.
-  const itemOptions = (items || [])
-    .filter((i) => i.status !== 'Inactive')
-    .sort((a, b) => (b.availableQuantity > 0) - (a.availableQuantity > 0) || a.name.localeCompare(b.name))
-    .map((i) => ({
-      value: i._id,
-      label: i.name,
-      sub: [i.category, i.subCategory, i.brand && i.brand !== i.name ? i.brand : '', i.availableQuantity > 0 ? `${i.availableQuantity} ${i.unit || 'pcs'} available` : canAddItem ? 'Out of stock — pick to add stock' : 'Out of stock']
-        .filter(Boolean).join(' · '),
-      disabled: i.availableQuantity < 1 && !canAddItem,
-    }));
+  // Each option says exactly what it is: Category › Sub-category › Brand, then model / specs, then stock.
+  // Items with the same name are told apart by model / specs (or vendor / purchase date if those match too).
+  const activeItems = (items || []).filter((i) => i.status !== 'Inactive');
+  const nameCount = activeItems.reduce((m, i) => ((m[i.name.toLowerCase()] = (m[i.name.toLowerCase()] || 0) + 1), m), {});
+  const itemOptions = activeItems
+    .sort((a, b) => (b.availableQuantity > 0) - (a.availableQuantity > 0) || a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
+    .map((i) => {
+      const kind = [i.category, i.subCategory, i.brand].filter(Boolean).join(' › ');
+      const detail = [i.model && !i.name.toLowerCase().includes(i.model.toLowerCase()) ? i.model : '', cats.specSummary(i)].filter(Boolean).join(' · ');
+      const sameName = nameCount[i.name.toLowerCase()] > 1;
+      const tell = sameName && !detail ? [i.vendor, i.purchaseDate && `bought ${fmtDate(i.purchaseDate)}`, !i.vendor && !i.purchaseDate && `added ${fmtDate(i.createdAt)}`].filter(Boolean).join(' · ') : '';
+      const stock = i.availableQuantity > 0 ? `${i.availableQuantity} ${i.unit || 'pcs'} available` : canAddItem ? 'Out of stock — pick to add stock' : 'Out of stock';
+      return {
+        value: i._id,
+        label: detail && sameName ? `${i.name} — ${detail}` : i.name,
+        sub: [kind, !sameName && detail, tell, stock].filter(Boolean).join(' · '),
+        disabled: i.availableQuantity < 1 && !canAddItem,
+      };
+    });
   const tooMany = item && Number(quantity) > item.availableQuantity;
   const employeeReady = departmentId && emp.code.trim() && emp.name.trim() && (lookup.state === 'found' || lookup.state === 'new');
   const department = departments?.find((d) => d._id === departmentId);
@@ -216,16 +227,24 @@ export default function AssignPage() {
           <div className="text-center px-5 py-7 rounded-xl bg-ok-soft [&_h2]:!text-ok [&_h2]:text-[22px] [&_p]:mt-2.5 [&_p]:leading-relaxed">
             <div className="grid place-items-center w-14 h-14 mx-auto mb-3 rounded-full bg-ok text-white"><Icon name="check" size={30} /></div>
             <h2>Assigned Successfully!</h2>
-            <p>
-              {a.quantity} × {a.itemName} has been assigned to<br />
-              <strong>{a.employeeName} ({a.employeeCode})</strong>.
-            </p>
+            {result.merged ? (
+              <p>
+                {result.addedQuantity} more × {a.itemName} added to<br />
+                <strong>{a.employeeName} ({a.employeeCode})</strong> — they already had this item, so it was added to the same record.
+                <br />Now holding <strong>{a.quantity - (a.returnedQuantity || 0)}</strong>.
+              </p>
+            ) : (
+              <p>
+                {a.quantity} × {a.itemName} has been assigned to<br />
+                <strong>{a.employeeName} ({a.employeeCode})</strong>.
+              </p>
+            )}
             {result.employeeCreated && <p className="text-[12.5px] text-muted">New employee record created in {a.departmentName}.</p>}
           </div>
           <dl className={tw.kv}>
             <div><dt>Item</dt><dd>{a.itemName}</dd></div>
             <div><dt>Asset Type</dt><dd>{a.category}</dd></div>
-            <div><dt>Quantity</dt><dd>{a.quantity}</dd></div>
+            <div><dt>Quantity</dt><dd>{result.merged ? `${a.quantity - (a.returnedQuantity || 0)} (added ${result.addedQuantity})` : a.quantity}</dd></div>
             <div><dt>Assigned To</dt><dd>{a.employeeName} ({a.employeeCode})</dd></div>
             <div><dt>Department</dt><dd>{a.departmentName}</dd></div>
             <div><dt>Issue Date</dt><dd>{fmtDate(a.issueDate)}</dd></div>

@@ -49,13 +49,14 @@ export async function recordFromReturn(assignment, ret, body = {}) {
 export async function recordFromStock({ itemId, quantity, lost, ...body }) {
   const qty = toInt(quantity, 'Quantity');
   const item = await Item.findOneAndUpdate(
-    { _id: itemId, $expr: { $gte: [AVAILABLE_EXPR, qty] } },
+    { _id: itemId, status: { $ne: 'Inactive' }, $expr: { $gte: [AVAILABLE_EXPR, qty] } },
     lost ? { $inc: { totalQuantity: -qty } } : { $inc: { outOfServiceQuantity: qty } },
     { new: true }
   );
   if (!item) {
     const exists = await Item.findById(itemId);
     if (!exists) throw new HttpError(404, 'Item not found');
+    if (exists.status === 'Inactive') throw new HttpError(400, `${exists.name} is Inactive — make it Active first`);
     throw new HttpError(400, `Only ${exists.availableQuantity} ${exists.unit} of ${exists.name} on the shelf`);
   }
   const date = body.date ? new Date(body.date) : new Date();

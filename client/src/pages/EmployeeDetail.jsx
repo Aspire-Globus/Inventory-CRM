@@ -66,13 +66,14 @@ export default function EmployeeDetail() {
             <h2>{emp.name}</h2>
             <StatusBadge status={emp.status} />
           </div>
-          <dl className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-6 gap-y-3 mt-3.5 [&_dt]:text-xs [&_dt]:text-muted [&_dd]:mt-0.5 [&_dd]:font-medium">
+          <dl className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-6 gap-y-3 mt-3.5 [&>div]:min-w-0 [&_dt]:text-xs [&_dt]:text-muted [&_dd]:mt-0.5 [&_dd]:font-medium [&_dd]:break-words">
             <div><dt>Employee ID</dt><dd className="font-mono text-[12.5px] tracking-tight">{emp.employeeId}</dd></div>
             <div><dt>Department</dt><dd>{emp.department?.name}</dd></div>
             <div><dt>Designation</dt><dd>{emp.designation || '—'}</dd></div>
             <div><dt>Location</dt><dd>{emp.location || '—'}</dd></div>
-            {emp.email && <div><dt>Email</dt><dd>{emp.email}</dd></div>}
-            {emp.phone && <div><dt>Phone</dt><dd>{emp.phone}</dd></div>}
+            {/* Email gets two columns so long addresses never run into Phone */}
+            {emp.email && <div className="col-span-2 max-sm:col-span-1"><dt>Email</dt><dd className="[overflow-wrap:anywhere]"><a href={`mailto:${emp.email}`} className="text-ink hover:text-brand">{emp.email}</a></dd></div>}
+            {emp.phone && <div><dt>Phone</dt><dd className="whitespace-nowrap"><a href={`tel:${emp.phone}`} className="text-ink hover:text-brand">{emp.phone}</a></dd></div>}
           </dl>
         </div>
         <div className="text-center px-6 py-3.5 rounded-xl bg-brand-soft [&_strong]:block [&_strong]:text-3xl [&_strong]:text-brand [&_strong]:tabular-nums [&_span]:text-xs [&_span]:text-muted">

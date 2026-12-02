@@ -67,8 +67,9 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock
     unit: initial?.unit || 'pcs',
     unitPrice: initial?.unitPrice ?? '',
     // Running low at: this many or fewer on the shelf (-1 = no alert). Default 5.
-    lowStockAt: initial?.lowStockAt != null && initial.lowStockAt >= 0 ? initial.lowStockAt : 5,
-    lowOff: initial?.lowStockAt === -1,
+    // Running low at this % of the total or less (default 20%); "No alert" = -1
+    lowStockPercent: initial?.lowStockPercent != null && initial.lowStockPercent >= 0 ? initial.lowStockPercent : 20,
+    lowOff: initial?.lowStockPercent === -1 || initial?.lowStockAt === -1,
     vendor: initial?.vendor || '',
     purchaseDate: toDateInput(initial?.purchaseDate),
     warrantyUntil: toDateInput(initial?.warrantyUntil),
@@ -110,7 +111,7 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock
       // Only send specs that belong to the chosen category / sub-category and have a value
       const specs = Object.fromEntries(specFields.map((f) => [f.key, form.specs[f.key]]).filter(([, v]) => v !== undefined && v !== ''));
       const { lowOff, ...rest } = form;
-      const body = { ...rest, specs, totalQuantity: Number(form.totalQuantity), lowStockAt: lowOff ? -1 : Math.max(0, Number(form.lowStockAt) || 0) };
+      const body = { ...rest, specs, totalQuantity: Number(form.totalQuantity), lowStockPercent: lowOff ? -1 : Math.min(100, Math.max(0, Number(form.lowStockPercent) || 0)) };
 
       // The same item can't be added twice (same category, sub-category, brand, model or name, and specs).
       // New item that already exists -> offer to add the quantity to its stock. Edit -> can't become a copy of another item.
@@ -274,11 +275,20 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock
             <input type="date" value={form.warrantyUntil} onChange={set('warrantyUntil')} min={form.purchaseDate || undefined} />
           </Field>
           <Field
-            label="Low stock alert at"
-            hint={form.lowOff ? 'No low-stock alert for this item.' : Number(form.lowStockAt) === 0 ? 'Alert only when none are left.' : `Alert when ${form.lowStockAt || 0} or fewer are on the shelf.`}
+            label="Low stock alert at (%)"
+            hint={
+              form.lowOff
+                ? 'No low-stock alert for this item.'
+                : Number(form.lowStockPercent) === 0
+                  ? 'Alert only when none are left.'
+                  : `Alert when ${form.lowStockPercent || 0}% of the total or less is on the shelf${Number(form.totalQuantity) > 0 ? ` (${Math.floor((Number(form.totalQuantity) * Number(form.lowStockPercent || 0)) / 100)} of ${form.totalQuantity} or fewer)` : ''}.`
+            }
           >
             <div className="flex items-center gap-3">
-              <input type="number" min="0" step="1" className="!w-24" value={form.lowOff ? '' : form.lowStockAt} disabled={form.lowOff} onChange={(e) => setForm((f) => ({ ...f, lowStockAt: e.target.value }))} placeholder="—" />
+              <span className="relative">
+                <input type="number" min="0" max="100" step="1" className="!w-24 !pr-7" value={form.lowOff ? '' : form.lowStockPercent} disabled={form.lowOff} onChange={(e) => setForm((f) => ({ ...f, lowStockPercent: e.target.value }))} placeholder="—" aria-label="Low stock alert percent" />
+                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted text-[13px] pointer-events-none">%</span>
+              </span>
               <label className="flex items-center gap-1.5 text-[13px] text-muted cursor-pointer whitespace-nowrap">
                 <input type="checkbox" className="!w-auto" checked={form.lowOff} onChange={(e) => setForm((f) => ({ ...f, lowOff: e.target.checked }))} /> No alert
               </label>
@@ -594,6 +604,15 @@ export default function Inventory() {
   // Inventory is never deleted: items are marked Inactive (kept with full history) and can be re-activated
   const setStatusFor = async (rows, to) => {
     if (!rows.length) return toast(`Selected items are already ${to}`, 'error');
+    if (to === 'Inactive') {
+      // Items still with employees can't be retired — they must be returned first
+      const held = rows.filter((r) => r.assignedQuantity > 0);
+      if (held.length) {
+        toast(`${held.length === 1 ? `"${held[0].name}" is` : `${held.length} items are`} still with employees — get ${held.length === 1 ? 'it' : 'them'} returned before making ${held.length === 1 ? 'it' : 'them'} Inactive`, 'error');
+        rows = rows.filter((r) => !r.assignedQuantity);
+        if (!rows.length) return;
+      }
+    }
     if (to === 'Inactive' && !confirm(`Mark ${rows.length === 1 ? `"${rows[0].name}"` : `${rows.length} items`} Inactive?\n\nInactive items stay in the system with their history but can't be assigned until made Active again.`)) return;
     const results = await Promise.allSettled(rows.map((r) => api.setItemStatus(r._id, to)));
     const ok = results.filter((r) => r.status === 'fulfilled').length;
@@ -712,23 +731,28 @@ export default function Inventory() {
                     </td>
                     <td className={`text-right tabular-nums font-semibold ${i.availableQuantity <= 0 ? 'text-danger' : i.isLowStock ? 'text-warn' : 'text-ok'}`}>
                       {i.availableQuantity}
-                      {i.isLowStock && <small className="block text-[11.5px] font-normal text-warn whitespace-nowrap" title={`Alert level: ${i.lowStockLevel} or fewer`}>Low · alert at {i.lowStockLevel}</small>}
+                      {i.isLowStock && <small className="block text-[11.5px] font-normal text-warn whitespace-nowrap" title={`Alert at ${i.lowStockPercentLevel}% of total (${i.lowStockLevel} or fewer)`}>Low · {i.stockPercent}% left</small>}
                       {i.outOfServiceQuantity > 0 && <small className="block text-[11.5px] font-normal text-warn whitespace-nowrap">{i.outOfServiceQuantity} in repair</small>}
                     </td>
                     <td>{i.unit}</td>
                     <td><StatusBadge status={i.status || 'Active'} /></td>
                     <td className="text-right" onClick={(e) => e.stopPropagation()}>
                       <ActionMenu
-                        actions={[
-                          i.status !== 'Inactive' && i.availableQuantity > 0 && { label: 'Assign to employee', icon: 'arrow', onClick: () => navigate(`/assignments/new?item=${i._id}`) },
-                          canManage && { label: 'Add stock', icon: 'plus', onClick: () => setModal({ type: 'stock', item: i }) },
-                          { label: 'Who has it', icon: 'users', onClick: () => setModal({ type: 'holders', item: i }) },
-                          canManage && i.status !== 'Inactive' && (i.availableQuantity > 0 || i.assignedQuantity > 0) && { label: 'Mark damaged / lost', icon: 'alert', onClick: () => setModal({ type: 'damage', item: i }) },
-                          canManage && { label: 'Edit', icon: 'edit', onClick: () => setModal({ type: 'form', item: i }) },
-                          canManage && (i.status === 'Inactive'
-                            ? { label: 'Mark Active', icon: 'check', onClick: () => setStatusFor([i], 'Active') }
-                            : { label: 'Mark Inactive', icon: 'x', danger: true, onClick: () => setStatusFor([i], 'Inactive') }),
-                        ]}
+                        actions={
+                          i.status === 'Inactive'
+                            ? // Inactive = frozen: nothing can be done until it's made Active again
+                              [canManage && { label: 'Mark Active', icon: 'check', onClick: () => setStatusFor([i], 'Active') }]
+                            : [
+                                i.availableQuantity > 0 && { label: 'Assign to employee', icon: 'arrow', onClick: () => navigate(`/assignments/new?item=${i._id}`) },
+                                canManage && { label: 'Add stock', icon: 'plus', onClick: () => setModal({ type: 'stock', item: i }) },
+                                { label: 'Who has it', icon: 'users', onClick: () => setModal({ type: 'holders', item: i }) },
+                                canManage && (i.availableQuantity > 0 || i.assignedQuantity > 0) && { label: 'Mark damaged / lost', icon: 'alert', onClick: () => setModal({ type: 'damage', item: i }) },
+                                canManage && { label: 'Edit', icon: 'edit', onClick: () => setModal({ type: 'form', item: i }) },
+                                canManage && (i.assignedQuantity > 0
+                                  ? { label: `Mark Inactive (return ${i.assignedQuantity} first)`, icon: 'x', disabled: true, title: 'Still with employees — get it returned before making it Inactive' }
+                                  : { label: 'Mark Inactive', icon: 'x', danger: true, onClick: () => setStatusFor([i], 'Inactive') }),
+                              ]
+                        }
                       />
                     </td>
                     <td className="!pl-0">

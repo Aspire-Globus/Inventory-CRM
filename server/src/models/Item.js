@@ -14,9 +14,10 @@ const itemSchema = new mongoose.Schema(
     // Damaged + In repair: owned but can't be assigned. Available = total - assigned - outOfService.
     outOfServiceQuantity: { type: Number, min: 0, default: 0 },
     unit: { type: String, trim: true, default: 'pcs' },
-    // "Running low" when this many or fewer are on the shelf (missing = DEFAULT_LOW_STOCK, -1 = never alert).
-    // e.g. laptops 5, a projector you only ever need 1 of: 0 (alert only when none are left)
-    lowStockAt: { type: Number, min: -1 },
+    // "Running low" when what's on the shelf is this % of the total or less (missing = LOW_STOCK_PERCENT, default 20).
+    // -1 = never alert. e.g. total 10 at 20% -> low at 2 or fewer on the shelf.
+    lowStockPercent: { type: Number, min: -1, max: 100 },
+    lowStockAt: { type: Number, min: -1 }, // older setting: only -1 ("no alert") is still used
     lowStockAlertedAt: { type: Date }, // set when the low-stock notification was sent; cleared when stock is back up
     vendor: { type: String, trim: true, default: '' },
     purchaseDate: { type: Date },
@@ -39,17 +40,32 @@ export const AVAILABLE_EXPR = {
   $subtract: ['$totalQuantity', { $add: ['$assignedQuantity', { $ifNull: ['$outOfServiceQuantity', 0] }] }],
 };
 
-export const DEFAULT_LOW_STOCK = Number(process.env.LOW_STOCK_DEFAULT ?? 5);
-export const LOW_LEVEL_EXPR = { $ifNull: ['$lowStockAt', DEFAULT_LOW_STOCK] };
-// Item is running low (its own level; -1 = alerts off)
-export const IS_LOW_EXPR = { $and: [{ $gte: [LOW_LEVEL_EXPR, 0] }, { $lte: [AVAILABLE_EXPR, LOW_LEVEL_EXPR] }] };
+export const DEFAULT_LOW_PERCENT = Math.min(100, Math.max(0, Number(process.env.LOW_STOCK_PERCENT ?? 20)));
+export const LOW_PERCENT_EXPR = { $ifNull: ['$lowStockPercent', DEFAULT_LOW_PERCENT] };
+// Running low: on the shelf <= percent of total (e.g. 2 of 10 at 20%). Off when percent is -1 (or old lowStockAt -1).
+export const IS_LOW_EXPR = {
+  $and: [
+    { $gt: ['$totalQuantity', 0] },
+    { $gte: [LOW_PERCENT_EXPR, 0] },
+    { $ne: [{ $ifNull: ['$lowStockAt', 0] }, -1] },
+    { $lte: [{ $multiply: [AVAILABLE_EXPR, 100] }, { $multiply: ['$totalQuantity', LOW_PERCENT_EXPR] }] },
+  ],
+};
 
+const lowPercentOf = (i) => (i.lowStockAt === -1 ? -1 : i.lowStockPercent ?? DEFAULT_LOW_PERCENT);
+itemSchema.virtual('lowStockPercentLevel').get(function () {
+  return lowPercentOf(this); // the % in use (-1 = no alert)
+});
 itemSchema.virtual('lowStockLevel').get(function () {
-  return this.lowStockAt ?? DEFAULT_LOW_STOCK;
+  const pct = lowPercentOf(this);
+  return pct < 0 ? null : Math.floor((this.totalQuantity * pct) / 100); // = "low at this many or fewer"
+});
+itemSchema.virtual('stockPercent').get(function () {
+  return this.totalQuantity > 0 ? Math.round((this.availableQuantity / this.totalQuantity) * 100) : 0; // % of total on the shelf
 });
 itemSchema.virtual('isLowStock').get(function () {
-  const level = this.lowStockAt ?? DEFAULT_LOW_STOCK;
-  return this.status !== 'Inactive' && level >= 0 && this.availableQuantity <= level;
+  const pct = lowPercentOf(this);
+  return this.status !== 'Inactive' && pct >= 0 && this.totalQuantity > 0 && this.availableQuantity * 100 <= this.totalQuantity * pct;
 });
 
 // Speed up the inventory list and category / low-stock filters

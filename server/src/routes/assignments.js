@@ -93,6 +93,22 @@ router.post(
       itemId, employeeId, employeeCode, employeeName, departmentId, designation, location, quantity, issueDate, notes,
     });
     const a = result.assignment;
+    if (result.merged) {
+      // Same item again for the same employee -> their existing record got the extra quantity
+      const holding = a.quantity - a.returnedQuantity;
+      await notify(req, {
+        action: 'assigned', entity: 'Assignment', entityId: a._id, entityName: a.itemName,
+        message: `${req.user.name} assigned ${result.addedQuantity} more × ${a.itemName} to ${a.employeeName} (${a.employeeCode}) — now holds ${holding}`,
+        changes: [
+          { field: 'Item', from: '—', to: `${a.itemName} (${a.category})` },
+          { field: 'Holding', from: String(holding - result.addedQuantity), to: String(holding) },
+          { field: 'Employee', from: '—', to: `${a.employeeName} (${a.employeeCode})` },
+          { field: 'Stock available', from: String(result.item.availableQuantity + result.addedQuantity), to: String(result.item.availableQuantity) },
+          ...(req.body.notes ? [{ field: 'Notes', from: '—', to: req.body.notes }] : []),
+        ],
+      });
+      return res.status(200).json(result);
+    }
     await notify(req, {
       action: 'assigned', entity: 'Assignment', entityId: a._id, entityName: a.itemName,
       message: `${req.user.name} assigned ${a.quantity} × ${a.itemName} to ${a.employeeName} (${a.employeeCode}, ${a.departmentName})`,

@@ -84,6 +84,26 @@ export async function assignItem({ itemId, quantity, issueDate, notes, transferr
   }
 
   try {
+    // Already holding this item? Add to that record (one row per employee + item), not a new one.
+    // Reassignments stay separate so "transferred from" stays visible.
+    const date = issueDate ? new Date(issueDate) : new Date();
+    const open = transferredFrom
+      ? null
+      : await Assignment.findOneAndUpdate(
+          { employee: employee._id, item: item._id, status: { $in: ['Assigned', 'Partially Returned'] }, transferredFrom: { $exists: false } },
+          { $inc: { quantity: qty }, $push: { additions: { quantity: qty, date, notes: notes || '' } } },
+          { new: true, sort: { issueDate: 1 } }
+        );
+    if (open) {
+      await Activity.create({
+        type: 'ASSIGN', item: item._id, itemName: item.name,
+        employee: employee._id, employeeCode: employee.employeeId, employeeName: employee.name,
+        departmentName: open.departmentName, assignment: open._id, quantity: qty,
+        notes: notes ? `Added to existing assignment — ${notes}` : 'Added to existing assignment', date,
+      });
+      return { assignment: open, item, employee, employeeCreated: created, merged: true, addedQuantity: qty };
+    }
+
     const assignment = await Assignment.create({
       item: item._id,
       employee: employee._id,

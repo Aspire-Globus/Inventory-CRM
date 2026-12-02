@@ -48,6 +48,17 @@ const assignmentSchema = new mongoose.Schema(
     issueDate: { type: Date, required: true, default: Date.now },
     notes: { type: String, trim: true, default: '' },
     returns: [returnSchema],
+    // Same item given again to the same employee: added to this record instead of a new row
+    additions: [
+      new mongoose.Schema(
+        {
+          quantity: { type: Number, required: true, min: 1 },
+          date: { type: Date, default: Date.now }, // issue date chosen in the form
+          notes: { type: String, trim: true, default: '' },
+        },
+        { timestamps: true } // createdAt = exact time it was added (for "latest first")
+      ),
+    ],
     transferredFrom: { type: fromSchema, default: undefined }, // set when this assignment came from a reassignment
     // Transferred = everything was handed to other employee(s); Returned = everything came back to stock
     status: { type: String, enum: ['Assigned', 'Partially Returned', 'Returned', 'Transferred'], default: 'Assigned' },

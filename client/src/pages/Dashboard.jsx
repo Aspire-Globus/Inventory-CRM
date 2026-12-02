@@ -135,11 +135,13 @@ export default function Dashboard() {
               <tbody>
                 {lowStock.map((i) => (
                   <tr key={i._id}>
-                    <td>{i.name}</td>
-                    <td className="text-muted">{i.category}</td>
+                    <td>{i.name}{i.brand && !i.name.toLowerCase().includes(i.brand.toLowerCase()) && <small className="block text-[11.5px] text-muted">{i.brand}</small>}</td>
+                    <td className="text-muted">{i.category}{i.subCategory && <small className="block text-[11.5px]">{i.subCategory}</small>}</td>
                     <td className="text-right tabular-nums text-danger whitespace-nowrap">
                       {i.availableQuantity} left
-                      <small className="block text-[11px] text-muted font-normal">alert at {i.lowStockLevel ?? 5}</small>
+                      <small className="block text-[11px] text-muted font-normal" title={`Alert at ${i.lowStockPercentLevel ?? 20}% of total`}>
+                        {i.stockPercent ?? 0}% of {i.totalQuantity}
+                      </small>
                     </td>
                     {canStock && (
                       <td className="text-right w-0">

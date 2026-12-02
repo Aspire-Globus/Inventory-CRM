@@ -8,7 +8,8 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "seed": "node src/seed.js",
-    "crm:cleanup": "node src/scripts/crm-cleanup.js"
+    "crm:cleanup": "node src/scripts/crm-cleanup.js",
+    "assignments:merge": "node src/scripts/merge-assignments.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
