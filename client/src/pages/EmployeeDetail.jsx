@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import ConfigurationForm from '../components/ConfigurationForm.jsx';
 import Icon from '../components/Icons.jsx';
 import ReturnForm from '../components/ReturnForm.jsx';
 import { ReportDamageForm } from '../components/RepairForms.jsx';
 import { Empty, Modal, StatusBadge, assignmentStatus, useAsync } from '../components/ui.jsx';
 import { EmployeeForm, initials } from './Employees.jsx';
 import { useCrm } from '../components/Crm.jsx';
+import { useCategories } from '../categories.jsx';
 import { PageSkeleton } from '../components/Skeleton.jsx';
 import { tw } from '../components/tw.js';
 
@@ -15,10 +17,12 @@ export default function EmployeeDetail() {
   const { id } = useParams();
   const { can } = useAuth();
   const crm = useCrm();
+  const categories = useCategories();
   const canManage = can('employees') && !crm.enabled; // edited in the CRM when the link is on
   const canDelete = canManage && can('delete');
   const navigate = useNavigate();
   const [tab, setTab] = useState('assigned');
+  const [editingConfig, setEditingConfig] = useState(null);
   const [returning, setReturning] = useState(null);
   const [damaging, setDamaging] = useState(null); // report damage / loss for one of this employee's items
   const canRepair = can('inventory');
@@ -37,6 +41,16 @@ export default function EmployeeDetail() {
   const { employee: emp, assignments, history } = data;
   const active = assignments.filter((a) => a.outstandingQuantity > 0);
   const held = active.reduce((s, a) => s + a.outstandingQuantity, 0);
+
+  const configuration = (assignment) => {
+    const item = assignment.item;
+    if (!item || typeof item !== 'object') return '—';
+    const specs = categories?.specSummary?.(item) || '';
+    const model = item.model && !String(item.name || assignment.itemName || '').toLowerCase().includes(String(item.model).toLowerCase())
+      ? item.model
+      : '';
+    return [model, specs].filter(Boolean).join(' · ') || '—';
+  };
 
   return (
     <>
@@ -100,7 +114,7 @@ export default function EmployeeDetail() {
             <div className={tw.tableWrap}>
               <table className={tw.table}>
                 <thead>
-                  <tr><th>#</th><th>Item</th><th>Category</th><th className="text-right tabular-nums">Quantity</th><th>Issue Date</th><th>Notes</th><th className="text-right">Action</th></tr>
+                  <tr><th>#</th><th>Item</th><th>Category</th><th>Configuration</th><th className="text-right tabular-nums">Quantity</th><th>Issue Date</th><th>Notes</th><th className="text-right">Action</th></tr>
                 </thead>
                 <tbody>
                   {active.map((a, i) => (
@@ -108,6 +122,14 @@ export default function EmployeeDetail() {
                       <td className="text-muted">{i + 1}</td>
                       <td>{a.itemName}</td>
                       <td>{a.category}</td>
+                      <td className="text-muted text-[12.5px] max-w-[300px]">
+                        <div>{configuration(a)}</div>
+                        {canRepair && a.item?._id && a.item.status !== 'Inactive' && (
+                          <button type="button" className="mt-1 border-0 bg-transparent p-0 text-brand font-medium cursor-pointer hover:underline inline-flex items-center gap-1" onClick={() => setEditingConfig(a.item)}>
+                            <Icon name="edit" size={13} /> Edit Configuration
+                          </button>
+                        )}
+                      </td>
                       <td className="text-right tabular-nums font-semibold">
                         {a.outstandingQuantity}
                         {a.returnedQuantity > 0 && <small className="text-muted"> / {a.quantity}</small>}
@@ -160,12 +182,13 @@ export default function EmployeeDetail() {
             <div className={tw.tableWrap}>
               <table className={tw.table}>
                 <thead>
-                  <tr><th>Item</th><th className="text-right tabular-nums">Issued</th><th className="text-right tabular-nums">Returned</th><th>Issue Date</th><th>Returns</th><th>Status</th></tr>
+                  <tr><th>Item</th><th>Configuration</th><th className="text-right tabular-nums">Issued</th><th className="text-right tabular-nums">Returned</th><th>Issue Date</th><th>Returns</th><th>Status</th></tr>
                 </thead>
                 <tbody>
                   {assignments.map((a) => (
                     <tr key={a._id}>
                       <td>{a.itemName}</td>
+                      <td className="text-muted text-[12.5px] max-w-[300px]">{configuration(a)}</td>
                       <td className="text-right tabular-nums">{a.quantity}</td>
                       <td className="text-right tabular-nums">{a.returnedQuantity}</td>
                       <td>{fmtDate(a.issueDate)}</td>
@@ -183,6 +206,11 @@ export default function EmployeeDetail() {
           ))}
       </section>
 
+      {editingConfig && (
+        <Modal title="Edit Item Configuration" width={680} onClose={() => setEditingConfig(null)}>
+          <ConfigurationForm key={editingConfig._id} item={editingConfig} onCancel={() => setEditingConfig(null)} onSaved={() => { setEditingConfig(null); reload(); }} />
+        </Modal>
+      )}
       {damaging && (
         <Modal title="Mark as damaged or lost" onClose={() => setDamaging(null)} width={500}>
           <ReportDamageForm assignment={damaging} onCancel={() => setDamaging(null)} onDone={() => { setDamaging(null); reload(); }} />

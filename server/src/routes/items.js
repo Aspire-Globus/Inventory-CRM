@@ -38,8 +38,8 @@ const pick = (b) => ({
   specs: b.specs,
   unit: b.unit,
   vendor: b.vendor,
-  purchaseDate: b.purchaseDate || null,
-  warrantyUntil: b.warrantyUntil || null,
+  purchaseDate: b.purchaseDate === undefined ? undefined : b.purchaseDate || null,
+  warrantyUntil: b.warrantyUntil === undefined ? undefined : b.warrantyUntil || null,
   unitPrice: b.unitPrice === '' || b.unitPrice == null ? undefined : Number(b.unitPrice),
   lowStockPercent: lowPercent(b.lowStockPercent),
   // Setting the % replaces the older count setting

@@ -85,7 +85,12 @@ router.get(
     if (!employee) throw new HttpError(404, crmEnabled() ? `Employee ID ${id.toUpperCase()} was not found in the CRM` : 'Employee not found');
 
     const [assignments, history] = await Promise.all([
-      Assignment.find({ employee: employee._id }).sort({ issueDate: -1, createdAt: -1 }),
+      // Include the linked item's current configuration so the employee screen can
+      // show model/specs beside each assigned asset. Assignment snapshot fields
+      // still keep the historical item/category names intact.
+      Assignment.find({ employee: employee._id })
+        .populate('item', 'name category subCategory brand model specs status')
+        .sort({ issueDate: -1, createdAt: -1 }),
       Activity.find({ employee: employee._id }).sort({ date: -1, createdAt: -1 }),
     ]);
     res.json({ employee, assignments, history });

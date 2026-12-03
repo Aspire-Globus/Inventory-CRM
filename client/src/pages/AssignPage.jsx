@@ -12,6 +12,8 @@ import { useCategories } from '../categories.jsx';
 
 const EMPTY_EMP = { code: '', name: '', designation: '', location: '' };
 
+import ConfigurationForm from '../components/ConfigurationForm.jsx';
+
 export default function AssignPage() {
   const toast = useToast();
   const navigate = useNavigate();
@@ -43,6 +45,7 @@ export default function AssignPage() {
   const canAddItem = can('inventory');
   const cats = useCategories();
   const [addingItem, setAddingItem] = useState(false);
+  const [editingConfig, setEditingConfig] = useState(null);
   // Add stock to an existing item (out of stock, or found while adding a "new" one), then assign it
   const [stockItem, setStockItem] = useState(null);
   const onStockAdded = async (updated) => {
@@ -388,6 +391,12 @@ export default function AssignPage() {
               required
               action={canAddItem ? { label: 'Add new inventory item', onClick: () => setAddingItem(true) } : undefined}
             />
+            {item && canAddItem && item.status !== 'Inactive' && (
+              <div className="flex flex-col gap-1.5 rounded-lg border border-line p-3 text-xs text-muted">
+                <span>{[item.category, item.subCategory, item.brand, item.model, cats.specSummary(item)].filter(Boolean).join(' · ')}</span>
+                <button type="button" className="self-start border-0 bg-transparent p-0 text-brand font-semibold cursor-pointer hover:underline" onClick={() => setEditingConfig(item)}>Edit Configuration</button>
+              </div>
+            )}
             {canAddItem && items && (
               <span className="text-[12px] text-muted">
                 {item && item.availableQuantity < 1 && (
@@ -431,6 +440,11 @@ export default function AssignPage() {
         </form>
       </section>
 
+      {editingConfig && (
+        <Modal title="Edit Item Configuration" width={680} onClose={() => setEditingConfig(null)}>
+          <ConfigurationForm key={editingConfig._id} item={editingConfig} onCancel={() => setEditingConfig(null)} onSaved={async () => { await reloadItems(); setEditingConfig(null); }} />
+        </Modal>
+      )}
       {addingItem && (
         <Modal title="Add Inventory Item" onClose={() => setAddingItem(false)} width={820}>
           <ItemForm existing={items || []} onSaved={onItemAdded} onCancel={() => setAddingItem(false)} onAddStock={(i) => { setAddingItem(false); setStockItem(i); }} />
