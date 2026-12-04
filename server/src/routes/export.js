@@ -81,7 +81,7 @@ const EXPORTS = {
     return list.map((a) => ({
       id: String(a._id), issueDate: day(a.issueDate), item: a.itemName, category: a.category,
       employeeId: a.employeeCode, employee: a.employeeName, department: a.departmentName,
-      issued: a.quantity, returned: a.returnedQuantity, holding: a.quantity - a.returnedQuantity, status: a.status,
+      serialNumber: a.serialNumber || (a.serialNumbers || []).join(', '), issued: a.quantity, returned: a.returnedQuantity, holding: a.quantity - a.returnedQuantity, status: a.status,
       transferredFrom: a.transferredFrom ? `${a.transferredFrom.employeeName} (${a.transferredFrom.employeeCode})` : '',
       lastReturn: a.returns?.length ? day(a.returns[a.returns.length - 1].returnDate) : '', notes: a.notes || '',
     }));

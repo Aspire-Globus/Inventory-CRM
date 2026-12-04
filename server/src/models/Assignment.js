@@ -42,14 +42,15 @@ const assignmentSchema = new mongoose.Schema(
     department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department' },
     departmentName: { type: String, default: '' },
 
-    serialNumbers: { type: [String], default: [] }, // serials recorded at issue, retained for history
+    serialNumber: { type: String, trim: true, maxlength: 200, required: function () { return this.isNew || this.serialNumber != null; } },
+    serialNumbers: { type: [String], default: undefined }, // legacy read compatibility only
     quantity: { type: Number, required: true, min: 1 },
     returnedQuantity: { type: Number, default: 0, min: 0 }, // back to stock + handed to someone else
     transferredQuantity: { type: Number, default: 0, min: 0 }, // part of returnedQuantity that was reassigned
     issueDate: { type: Date, required: true, default: Date.now },
     notes: { type: String, trim: true, default: '' },
     returns: [returnSchema],
-    // Same item given again to the same employee: added to this record instead of a new row
+    // Legacy grouped assignments may contain additions; new serialized units are never merged.
     additions: [
       new mongoose.Schema(
         {
@@ -79,6 +80,10 @@ export const statusFor = (a) =>
     ? a.returnedQuantity > 0 ? 'Partially Returned' : 'Assigned'
     : a.transferredQuantity >= a.returnedQuantity ? 'Transferred' : 'Returned';
 
+// A physical unit may be issued again after return, but never held twice.
+assignmentSchema.index({ serialNumber: 1 }, { name: 'unique_active_serial', unique: true,
+  collation: { locale: 'en', strength: 2 },
+  partialFilterExpression: { serialNumber: { $type: 'string' }, status: { $in: ['Assigned', 'Partially Returned'] } } });
 assignmentSchema.index({ employee: 1, status: 1 });
 assignmentSchema.index({ item: 1, status: 1 });
 // Speed up the lists: newest first, by department, by employee code

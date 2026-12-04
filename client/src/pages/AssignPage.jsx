@@ -36,7 +36,7 @@ export default function AssignPage() {
   const [manual, setManual] = useState(false); // type a new Employee ID instead (only when the CRM link is off)
 
   const [itemId, setItemId] = useState(params.get('item') || '');
-  const [quantity, setQuantity] = useState(1);
+  const quantity = 1;
   const [serialText, setSerialText] = useState('');
   useEffect(() => setSerialText(''), [itemId]);
   const [issueDate, setIssueDate] = useState(today());
@@ -57,7 +57,7 @@ export default function AssignPage() {
     setAddingItem(false);
     await reloadItems();
     setItemId(updated._id);
-    setQuantity(1);
+
     setSerialText('');
   };
   const pickItem = (id) => {
@@ -69,7 +69,7 @@ export default function AssignPage() {
     setAddingItem(false);
     await reloadItems();
     setItemId(saved._id);
-    setQuantity(1); // the form already said "Item added to inventory"; it's now chosen below
+
   };
 
   // Prefill from ?employee=EMP-00125 (e.g. "Assign item" from an employee page)
@@ -199,8 +199,9 @@ export default function AssignPage() {
     if (!employeeReady) return toast('Complete the department and employee details', 'error');
     setSaving(true);
     try {
-      const serialNumbers = serialText.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-      const body = { itemId, quantity: Number(quantity), issueDate, notes, serialNumbers };
+      const serialNumber = serialText.trim();
+      if (!serialNumber) throw new Error('Serial Number is required');
+      const body = { itemId, quantity: Number(quantity), issueDate, notes, serialNumber };
       if (found) body.employeeId = found._id;
       else Object.assign(body, {
         departmentId,
@@ -221,7 +222,7 @@ export default function AssignPage() {
 
   const reset = () => {
     setResult(null);
-    setQuantity(1);
+
     setSerialText('');
     setNotes('');
     setEmp(EMPTY_EMP);
@@ -255,6 +256,7 @@ export default function AssignPage() {
             <div><dt>Item</dt><dd>{a.itemName}</dd></div>
             <div><dt>Asset Type</dt><dd>{a.category}</dd></div>
             <div><dt>Quantity</dt><dd>{result.merged ? `${a.quantity - (a.returnedQuantity || 0)} (added ${result.addedQuantity})` : a.quantity}</dd></div>
+            <div><dt>Serial Number</dt><dd>{a.serialNumber}</dd></div>
             <div><dt>Assigned To</dt><dd>{a.employeeName} ({a.employeeCode})</dd></div>
             <div><dt>Department</dt><dd>{a.departmentName}</dd></div>
             <div><dt>Issue Date</dt><dd>{fmtDate(a.issueDate)}</dd></div>
@@ -419,21 +421,21 @@ export default function AssignPage() {
             )}
             </div>
           </Field>
-          <Field label="Quantity" required hint={item ? `${item.availableQuantity} ${item.unit} available` : undefined}>
+          <Field label="Quantity" required hint={item ? `${item.availableQuantity} ${item.unit} available · One unit per serial number` : 'One unit per serial number'}>
             <input
               type="number"
               min="1"
-              max={item?.availableQuantity}
+              max="1"
               step="1"
               value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
+              readOnly
               className={tooMany ? 'invalid' : ''}
               required
             />
             {tooMany && <span className="field-error text-xs text-danger">Exceeds available stock</span>}
           </Field>
-          <Field label="Serial Number" hint="">
-            <textarea rows={2} value={serialText} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number(s)" />
+          <Field label="Serial Number" required>
+            <input type="text" required maxLength={200} value={serialText} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number" />
           </Field>
           <Field label="Unit Price (₹)">
             <input readOnly value={money(item?.unitPrice)} />
@@ -449,7 +451,7 @@ export default function AssignPage() {
           </Field>
           <div className={tw.formActions}>
             <button type="button" className={tw.btn} onClick={() => navigate(-1)}>Cancel</button>
-            <button className={tw.btnPrimary} disabled={saving || tooMany || !employeeReady || !itemId}>
+            <button className={tw.btnPrimary} disabled={saving || tooMany || !employeeReady || !itemId || !serialText.trim()}>
               {saving ? 'Assigning…' : 'Assign'}
             </button>
           </div>

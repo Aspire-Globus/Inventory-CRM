@@ -10,6 +10,7 @@ import { assignItem, returnItem, undoLastReturn } from '../services/stock.js';
 import { notify } from '../services/audit.js';
 import { repairPhoto } from '../middleware/upload.js';
 import { crmEnabled, employeeByCode } from '../services/crm.js';
+import { normalizeSerial, ensureSerialAvailable, serialConflict } from '../services/serials.js';
 import { fmtDay } from '../utils/http.js';
 
 const router = Router();
@@ -27,7 +28,7 @@ function listFilter({ status, search, item, department, category, employee }) {
   if (category) filter.category = category;
   if (search) {
     const rx = { $regex: escapeRegex(search), $options: 'i' };
-    filter.$or = [{ employeeCode: rx }, { employeeName: rx }, { itemName: rx }, { serialNumbers: rx }];
+    filter.$or = [{ employeeCode: rx }, { employeeName: rx }, { itemName: rx }, { serialNumber: rx }, { serialNumbers: rx }];
   }
   return filter;
 }
@@ -84,33 +85,37 @@ router.get(
   })
 );
 
-// Correct issued serial numbers without modifying stock or the shared item.
-router.patch('/:id/serial-numbers', asyncHandler(async (req, res) => {
+// Correct a single unit's serial without touching shared stock/configuration.
+router.patch('/:id/serial-number', asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid assignment ID');
-  const { serialNumbers } = req.body;
-  if (!Array.isArray(serialNumbers) || serialNumbers.some(s => typeof s !== 'string' || s.length > 200)) throw new HttpError(400, 'Invalid serial numbers');
-  const serials = serialNumbers.map(s => s.trim()).filter(Boolean);
+  const serialNumber = normalizeSerial(req.body.serialNumber);
   const a = await Assignment.findById(req.params.id);
   if (!a) throw new HttpError(404, 'Assignment not found');
   if (a.quantity <= a.returnedQuantity) throw new HttpError(400, 'Assignment is closed');
-  if (serials.length > a.quantity || new Set(serials.map(s => s.toLowerCase())).size !== serials.length) throw new HttpError(400, 'Enter at most one unique serial number per issued unit');
+  if (a.quantity !== 1 || (a.serialNumbers || []).length > 1) throw new HttpError(409, 'Legacy multi-unit assignment must be reconciled before setting a single serial number');
   const item = await Item.findById(a.item);
   if (!item || item.status === 'Inactive') throw new HttpError(400, 'Item is unavailable or inactive');
-  const before = (a.serialNumbers || []).join(', ');
-  const updated = await Assignment.findOneAndUpdate({ _id: a._id, quantity: a.quantity, returnedQuantity: a.returnedQuantity, ...((a.serialNumbers || []).length ? { serialNumbers: a.serialNumbers } : { $or: [{ serialNumbers: { $exists: false } }, { serialNumbers: { $size: 0 } }] }) }, { $set: { serialNumbers: serials } }, { new: true, runValidators: true });
+  await ensureSerialAvailable(serialNumber, a._id);
+  const before = a.serialNumber || (a.serialNumbers || []).join(', ');
+  let updated;
+  try {
+    updated = await Assignment.findOneAndUpdate({ _id: a._id, quantity: a.quantity, returnedQuantity: a.returnedQuantity,
+      serialNumber: a.serialNumber ?? null, updatedAt: a.updatedAt },
+      { $set: { serialNumber }, $unset: { serialNumbers: 1 } }, { new: true, runValidators: true });
+  } catch (err) { throw serialConflict(err); }
   if (!updated) throw new HttpError(409, 'Assignment changed; reload and try again');
-  await notify(req, { action: 'updated', entity: 'Assignment', entityId: a._id, entityName: a.itemName, message: `${req.user.name} updated serial numbers for ${a.itemName} assigned to ${a.employeeName}`, changes: [{ field: 'Serial Number', from: before || '—', to: serials.join(', ') || '—' }] });
+  await notify(req, { action: 'updated', entity: 'Assignment', entityId: a._id, entityName: a.itemName, message: `${req.user.name} updated serial number for ${a.itemName} assigned to ${a.employeeName}`, changes: [{ field: 'Serial Number', from: before || '—', to: serialNumber }] });
   res.json(updated);
 }));
 
 router.post(
   '/',
   asyncHandler(async (req, res) => {
-    const { itemId, employeeId, employeeCode, employeeName, departmentId, designation, location, quantity, issueDate, notes, serialNumbers } = req.body;
+    const { itemId, employeeId, employeeCode, employeeName, departmentId, designation, location, quantity, issueDate, notes, serialNumber } = req.body;
     if (!itemId) throw new HttpError(400, 'Item is required');
     if (!employeeId && !employeeCode) throw new HttpError(400, 'Employee ID is required');
     const result = await assignItem({
-      itemId, employeeId, employeeCode, employeeName, departmentId, designation, location, quantity, issueDate, notes, serialNumbers,
+      itemId, employeeId, employeeCode, employeeName, departmentId, designation, location, quantity, issueDate, notes, serialNumber,
     });
     const a = result.assignment;
     if (result.merged) {
@@ -194,6 +199,9 @@ router.post(
     if (!Number.isInteger(qty) || qty < 1) throw new HttpError(400, 'Quantity must be a whole number of 1 or more');
     if (qty > holding) throw new HttpError(400, `${from.employeeName} only holds ${holding}`);
 
+    if (from.quantity !== 1 || qty !== 1 || (from.serialNumbers || []).length > 1) throw new HttpError(409, 'Legacy multi-unit assignment must be reconciled before transfer');
+    const serialNumber = normalizeSerial(from.serialNumber || from.serialNumbers?.[0]);
+    await ensureSerialAvailable(serialNumber, from._id);
     const item = await Item.findById(from.item);
     if (!item) throw new HttpError(404, 'Item not found');
     if (item.status === 'Inactive') throw new HttpError(400, `${item.name} is Inactive — return it instead, or make it Active first`);
@@ -238,7 +246,7 @@ router.post(
     let result;
     try {
       result = await assignItem({
-        itemId: from.item, quantity: qty, issueDate: day, notes: `Reassigned from ${fromLabel}${notes ? ` — ${notes}` : ''}`,
+        itemId: from.item, quantity: qty, serialNumber, issueDate: day, notes: `Reassigned from ${fromLabel}${notes ? ` — ${notes}` : ''}`,
         transferredFrom: { assignment: from._id, employee: from.employee, employeeCode: from.employeeCode, employeeName: from.employeeName, departmentName: from.departmentName },
         ...(target ? { employeeId: target._id } : { employeeCode, employeeName, departmentId, designation, location }),
       });

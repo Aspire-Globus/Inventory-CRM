@@ -97,7 +97,7 @@ export const api = {
   // Assignments
   assignments: (params) => request('/assignments', { params }),
   assign: (body) => request('/assignments', { method: 'POST', body }),
-  updateAssignmentSerials: (id, serialNumbers) => request(`/assignments/${id}/serial-numbers`, { method: 'PATCH', body: { serialNumbers } }),
+  updateAssignmentSerial: (id, serialNumber) => request(`/assignments/${id}/serial-number`, { method: 'PATCH', body: { serialNumber } }),
   returnItem: (id, body) => request(`/assignments/${id}/return`, { method: 'POST', body }),
   reassign: (id, body) => request(`/assignments/${id}/reassign`, { method: 'POST', body }),
   assignmentSummary: (params) => request('/assignments/summary', { params }),

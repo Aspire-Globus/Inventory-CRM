@@ -54,12 +54,15 @@ const plan = [
   [keyboard, 4, 1],
 ];
 let first;
+let demoSerial = 0;
 for (const [item, e, qty, notes] of plan) {
-  const { assignment } = await assignItem({ itemId: item._id, employeeId: emps[e]._id, quantity: qty, notes });
-  first ??= assignment;
+  for (let i = 0; i < qty; i++) {
+    const { assignment } = await assignItem({ itemId: item._id, employeeId: emps[e]._id, quantity: 1, serialNumber: `DEMO-${++demoSerial}`, notes });
+    first ??= assignment;
+  }
 }
 // One example return so history shows both directions
-const { assignment: hs } = await assignItem({ itemId: headset._id, employeeId: emps[0]._id, quantity: 1 });
+const { assignment: hs } = await assignItem({ itemId: headset._id, employeeId: emps[0]._id, quantity: 1, serialNumber: `DEMO-${++demoSerial}` });
 await returnItem({ assignmentId: hs._id, quantity: 1, notes: 'Replaced with newer model' });
 
 // Login accounts (only created if they don't exist — existing users are kept)

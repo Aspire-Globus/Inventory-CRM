@@ -1,0 +1,23 @@
+import Assignment from '../models/Assignment.js';
+import { HttpError } from '../utils/http.js';
+
+export function normalizeSerial(value) {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > 200 || /[\r\n]/.test(value))
+    throw new HttpError(400, 'A single serial number is required (maximum 200 characters)');
+  return value.trim();
+}
+export async function ensureSerialAvailable(serial, excludeId) {
+  // Wait for the unique index; fail closed if existing data prevents its creation.
+  await Assignment.init();
+  const escaped = serial.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rx = new RegExp(`^${escaped}$`, 'i');
+  const conflict = await Assignment.exists({ status: { $in: ['Assigned', 'Partially Returned'] },
+    ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+    $or: [{ serialNumber: rx }, { serialNumbers: rx }] });
+  if (conflict) throw new HttpError(409, 'This serial number is already assigned to an employee');
+}
+export function serialConflict(err) {
+  if (err?.code === 11000 && (err.keyPattern?.serialNumber || String(err.message).includes('unique_active_serial')))
+    return new HttpError(409, 'This serial number is already assigned to an employee');
+  return err;
+}

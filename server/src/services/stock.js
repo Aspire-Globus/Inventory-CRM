@@ -5,6 +5,7 @@ import Assignment, { statusFor } from '../models/Assignment.js';
 import Activity from '../models/Activity.js';
 import Department from '../models/Department.js';
 import { crmEnabled, employeeByCode } from './crm.js';
+import { normalizeSerial, ensureSerialAvailable, serialConflict } from './serials.js';
 import { HttpError, toInt } from '../utils/http.js';
 
 /**
@@ -58,11 +59,11 @@ async function resolveEmployee({ employeeId, employeeCode, employeeName, departm
   return { employee: emp, created: true };
 }
 
-export async function assignItem({ itemId, quantity, issueDate, notes, serialNumbers = [], transferredFrom, ...who }) {
+export async function assignItem({ itemId, quantity, issueDate, notes, serialNumber, transferredFrom, ...who }) {
   const qty = toInt(quantity, 'Quantity');
-  if (!Array.isArray(serialNumbers) || serialNumbers.some(s => typeof s !== 'string' || s.length > 200)) throw new HttpError(400, 'Invalid serial numbers');
-  const serials = serialNumbers.map(s => s.trim()).filter(Boolean);
-  if (serials.length > qty || new Set(serials.map(s => s.toLowerCase())).size !== serials.length) throw new HttpError(400, 'Enter at most one unique serial number per unit');
+  if (qty !== 1) throw new HttpError(400, 'Assign one unit per unique serial number');
+  const serial = normalizeSerial(serialNumber);
+  await ensureSerialAvailable(serial);
 
   // Check stock before creating any new employee record
   const check = await Item.findById(itemId);
@@ -87,26 +88,7 @@ export async function assignItem({ itemId, quantity, issueDate, notes, serialNum
   }
 
   try {
-    // Already holding this item? Add to that record (one row per employee + item), not a new one.
-    // Reassignments stay separate so "transferred from" stays visible.
-    const date = issueDate ? new Date(issueDate) : new Date();
-    const open = transferredFrom
-      ? null
-      : await Assignment.findOneAndUpdate(
-          { employee: employee._id, item: item._id, status: { $in: ['Assigned', 'Partially Returned'] }, transferredFrom: { $exists: false } },
-          { $inc: { quantity: qty }, $push: { additions: { quantity: qty, date, notes: notes || '' }, serialNumbers: { $each: serials } } },
-          { new: true, sort: { issueDate: 1 } }
-        );
-    if (open) {
-      await Activity.create({
-        type: 'ASSIGN', item: item._id, itemName: item.name,
-        employee: employee._id, employeeCode: employee.employeeId, employeeName: employee.name,
-        departmentName: open.departmentName, assignment: open._id, quantity: qty,
-        notes: notes ? `Added to existing assignment — ${notes}` : 'Added to existing assignment', date,
-      });
-      return { assignment: open, item, employee, employeeCreated: created, merged: true, addedQuantity: qty };
-    }
-
+    // One record per physical unit; never merge serialised assignments.
     const assignment = await Assignment.create({
       item: item._id,
       employee: employee._id,
@@ -117,7 +99,7 @@ export async function assignItem({ itemId, quantity, issueDate, notes, serialNum
       department: employee.department?._id,
       departmentName: employee.department?.name || '',
       quantity: qty,
-      serialNumbers: serials,
+      serialNumber: serial,
       issueDate: issueDate ? new Date(issueDate) : new Date(),
       notes: notes || '',
       ...(transferredFrom && { transferredFrom }),
@@ -140,7 +122,7 @@ export async function assignItem({ itemId, quantity, issueDate, notes, serialNum
     // Roll back the reservation (and any new employee) if the record could not be saved
     await Item.updateOne({ _id: item._id }, { $inc: { assignedQuantity: -qty } });
     if (created) await Employee.deleteOne({ _id: employee._id });
-    throw err;
+    throw serialConflict(err);
   }
 }
 

@@ -11,15 +11,16 @@ export default function ConfigurationForm({ item, assignment, onSerialSaved, onS
   const toast = useToast();
   const cfg = cats.byName(item.category);
   const [form, setForm] = useState({ subCategory: item.subCategory || '', brand: item.brand || '', model: item.model || '', name: item.name, specs: { ...item.specs } });
-  const [serialText, setSerialText] = useState((assignment?.serialNumbers || []).join('\n'));
+  const [serialText, setSerialText] = useState(assignment?.serialNumber || (assignment?.serialNumbers?.length === 1 ? assignment.serialNumbers[0] : ''));
   const [serialSaving, setSerialSaving] = useState(false);
   const saveSerials = async () => {
     if (serialSaving || saving || !assignment) return;
     setSerialSaving(true);
     try {
-      const serialNumbers = serialText.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-      await api.updateAssignmentSerials(assignment._id, serialNumbers);
-      toast('Serial numbers updated');
+      const serialNumber = serialText.trim();
+      if (!serialNumber) throw new Error('Serial Number is required');
+      await api.updateAssignmentSerial(assignment._id, serialNumber);
+      toast('Serial number updated');
       await onSerialSaved?.();
     } catch (err) { toast(err.message, 'error'); }
     finally { setSerialSaving(false); }
@@ -62,10 +63,11 @@ export default function ConfigurationForm({ item, assignment, onSerialSaved, onS
         return <Field key={f.key} label={f.label}>{f.type === 'select' ? pick(value, f.options, setValue) : <input type={f.type === 'number' ? 'number' : 'text'} value={value} placeholder={f.placeholder} onChange={(e) => setValue(e.target.value)} />}</Field>;
       })}</div>}
       {assignment && <div className="border-t border-line pt-3 flex flex-col gap-2">
-        <Field label="Serial Number" hint="One per line. Optional. Applies only to this assignment (issued units, including history).">
-          <textarea rows={2} value={serialText} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number(s)" disabled={serialSaving || saving} />
+        {(assignment.quantity !== 1 || (assignment.serialNumbers || []).length > 1) && <p className="text-sm text-danger">Legacy multi-unit record: reconcile its units before editing a single serial number.</p>}
+        <Field label="Serial Number" required hint="Applies only to this assigned unit.">
+          <input type="text" maxLength={200} value={serialText} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number" disabled={serialSaving || saving || assignment.quantity !== 1 || (assignment.serialNumbers || []).length > 1} />
         </Field>
-        <button type="button" className={tw.btn} onClick={saveSerials} disabled={serialSaving || saving}>{serialSaving ? 'Saving…' : 'Save Serial Number'}</button>
+        <button type="button" className={tw.btn} onClick={saveSerials} disabled={serialSaving || saving || !serialText.trim() || assignment.quantity !== 1 || (assignment.serialNumbers || []).length > 1}>{serialSaving ? 'Saving…' : 'Save Serial Number'}</button>
       </div>}
       {!cfg && <p className="text-danger text-sm">Category settings are unavailable. Reload before editing.</p>}
       <div className={tw.formActions}><button type="button" className={tw.btn} onClick={onCancel} disabled={saving || serialSaving}>Cancel</button><button className={tw.btnPrimary} disabled={saving || serialSaving || !cfg}>{saving ? 'Saving…' : 'Save Configuration'}</button></div>

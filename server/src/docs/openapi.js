@@ -627,7 +627,7 @@ export function buildSpec(serverUrl = '/') {
           properties: {
             _id: { type: 'string' }, item: { type: 'string' }, employee: { type: 'string' },
             itemName: { type: 'string' }, category: { type: 'string' }, employeeCode: { type: 'string' }, employeeName: { type: 'string' }, departmentName: { type: 'string' },
-            quantity: { type: 'integer' }, returnedQuantity: { type: 'integer' }, outstandingQuantity: { type: 'integer' },
+            serialNumber: { type: 'string', description: 'Single physical unit serial; absent on some legacy assignments' }, quantity: { type: 'integer' }, returnedQuantity: { type: 'integer' }, outstandingQuantity: { type: 'integer' },
             issueDate: { type: 'string', format: 'date-time' }, notes: { type: 'string' },
             status: { type: 'string', enum: ['Assigned', 'Partially Returned', 'Returned', 'Transferred'], description: 'Transferred = everything was reassigned to other employee(s)' },
             transferredQuantity: { type: 'integer', example: 0, description: 'Part of returnedQuantity that was reassigned (see returns[].transfer)' },
@@ -637,9 +637,9 @@ export function buildSpec(serverUrl = '/') {
           },
         },
         AssignInput: {
-          type: 'object', required: ['itemId', 'quantity'],
+          type: 'object', required: ['itemId', 'quantity', 'serialNumber'],
           properties: {
-            itemId: { type: 'string' }, quantity: { type: 'integer', minimum: 1 }, issueDate: { type: 'string', format: 'date' }, notes: { type: 'string' },
+            itemId: { type: 'string' }, quantity: { type: 'integer', enum: [1] }, serialNumber: { type: 'string', minLength: 1, maxLength: 200 }, issueDate: { type: 'string', format: 'date' }, notes: { type: 'string' },
             employeeId: { type: 'string', description: 'Existing employee (Mongo id)' },
             departmentId: { type: 'string', description: 'With employeeCode, when not passing employeeId' },
             employeeCode: { type: 'string', example: 'EMP-00125' }, employeeName: { type: 'string', description: 'Required when employeeCode is new' },
