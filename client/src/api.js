@@ -108,6 +108,7 @@ export const api = {
   repairSummary: () => request('/repairs/summary'),
   repairOptions: () => request('/repairs/options'),
   repairVendors: () => request('/repairs/vendors'),
+  createRepairVendor: (body) => request('/repairs/vendors', { method: 'POST', body }),
 
   // Import from Excel / CSV ({ rows, duplicates, dryRun })
   importItems: (body) => request('/items/import', { method: 'POST', body }),

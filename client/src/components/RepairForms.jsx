@@ -338,7 +338,34 @@ export function ReportDamageForm({ assignment, itemId: startItem = '', onDone, o
 /** Send to repair: who (chips) + when back (chips) + estimated cost */
 export function SendRepairForm({ repair, onDone, onCancel }) {
   const toast = useToast();
-  const { data: vendors } = useAsync(api.repairVendors);
+  const { data: vendors, loading: vendorsLoading, error: vendorsError, reload: reloadVendors } = useAsync(api.repairVendors);
+  const [addedVendors, setAddedVendors] = useState([]);
+  const [addingVendor, setAddingVendor] = useState(false);
+  const [newVendor, setNewVendor] = useState('');
+  const [savingVendor, setSavingVendor] = useState(false);
+  const vendorOptions = [...new Set([...(vendors || []).map((v) => v.name), ...addedVendors])]
+    .filter((name) => name && name !== IN_HOUSE)
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => ({ value: name, label: name }));
+  const addVendor = async () => {
+    if (savingVendor) return;
+    const name = newVendor.trim();
+    if (!name) return toast('Enter the vendor name', 'error');
+    setSavingVendor(true);
+    try {
+      const saved = await api.createRepairVendor({ name });
+      setAddedVendors((prev) => [...prev, saved.name]);
+      setVendor(saved.name);
+      setAddingVendor(false);
+      setNewVendor('');
+      reloadVendors();
+      toast('Vendor saved');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setSavingVendor(false);
+    }
+  };
   const [vendor, setVendor] = useState('');
   const [days, setDays] = useState(7);
   const [date, setDate] = useState(addDays(7));
@@ -349,6 +376,7 @@ export function SendRepairForm({ repair, onDone, onCancel }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (addingVendor || savingVendor || saving) return;
     if (!vendor.trim()) return toast('Enter the vendor name', 'error');
     if (cost === '') return toast('Enter the estimated cost', 'error');
     setSaving(true);
@@ -375,19 +403,29 @@ export function SendRepairForm({ repair, onDone, onCancel }) {
       )}
       <div className="flex flex-col gap-2">
         <Label required>Vendor</Label>
-        <input
-          className={INPUT}
-          list="repair-vendors"
-          autoFocus
+        <SearchSelect
+          options={vendorOptions}
           value={vendor}
-          onChange={(e) => setVendor(e.target.value)}
-          placeholder="Vendor / service centre name"
-          required
+          onChange={setVendor}
+          placeholder="Search or select vendor…"
+          loading={vendorsLoading}
+          disabled={addingVendor || saving}
+          emptyText="No vendor found"
+          action={{ label: 'Add new vendor', onClick: (text) => { setNewVendor(text); setAddingVendor(true); } }}
         />
-        {/* Vendors used before appear as suggestions while typing */}
-        <datalist id="repair-vendors">
-          {(vendors || []).filter((v) => v.name !== IN_HOUSE).map((v) => <option key={v.name} value={v.name} />)}
-        </datalist>
+        {vendorsError && <div className="text-xs text-danger">{vendorsError.message} <button type="button" onClick={reloadVendors} className="underline">Retry</button></div>}
+        {addingVendor && (
+          <div className="flex flex-col gap-2 rounded-lg border border-line p-3 bg-paper">
+            <Label required>New vendor name</Label>
+            <input className={INPUT} autoFocus maxLength={200} value={newVendor} disabled={savingVendor}
+              onChange={(e) => setNewVendor(e.target.value)} placeholder="Vendor / service centre name"
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addVendor(); } }} />
+            <div className="flex justify-end gap-2">
+              <button type="button" className={tw.btn} disabled={savingVendor} onClick={() => { setAddingVendor(false); setNewVendor(''); }}>Cancel</button>
+              <button type="button" className={tw.btnPrimary} disabled={savingVendor || !newVendor.trim()} onClick={addVendor}>{savingVendor ? 'Saving…' : 'Add Vendor'}</button>
+            </div>
+          </div>
+        )}
       </div>
       <div className="flex flex-col gap-2">
         <Label>When will it come back?</Label>
@@ -405,7 +443,7 @@ export function SendRepairForm({ repair, onDone, onCancel }) {
       </div>
       <div className="flex justify-end gap-2 pt-3.5 border-t border-line">
         <button type="button" className={tw.btn} onClick={onCancel}>Cancel</button>
-        <button className={tw.btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Send'}</button>
+        <button className={tw.btnPrimary} disabled={saving || addingVendor || savingVendor || !vendor}>{saving ? 'Saving…' : 'Send'}</button>
       </div>
     </form>
   );

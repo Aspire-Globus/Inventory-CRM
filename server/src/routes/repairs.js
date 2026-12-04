@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import Repair, { DAMAGE_TYPES, REPAIR_BY } from '../models/Repair.js';
+import RepairVendor from '../models/RepairVendor.js';
 import Assignment from '../models/Assignment.js';
 import Item from '../models/Item.js';
 import { returnItem } from '../services/stock.js';
@@ -92,19 +93,43 @@ router.get(
   })
 );
 
-// Vendors used before, most recent first (chips in "Send to repair")
-router.get(
-  '/vendors',
-  asyncHandler(async (req, res) => {
-    const rows = await Repair.aggregate([
-      { $match: { 'repair.vendor': { $nin: [null, ''] } } },
-      { $group: { _id: '$repair.vendor', last: { $max: '$repair.sentAt' }, times: { $sum: 1 } } },
-      { $sort: { last: -1 } },
-      { $limit: 12 },
-    ]);
-    res.json(rows.map((r) => ({ name: r._id, times: r.times, lastUsed: r.last })));
-  })
-);
+// Saved repair vendors and all previously used vendors (including retry history).
+const vendorKey = (name) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+async function vendorOptions() {
+  const [saved, current, attempts] = await Promise.all([
+    RepairVendor.find().select('name').lean(),
+    Repair.distinct('repair.vendor'),
+    Repair.distinct('attempts.vendor'),
+  ]);
+  const map = new Map();
+  for (const name of [...saved.map((v) => v.name), ...current, ...attempts]) {
+    if (typeof name !== 'string' || !name.trim()) continue;
+    const key = vendorKey(name);
+    if (!map.has(key)) map.set(key, { name: name.trim() });
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+router.get('/vendors', asyncHandler(async (req, res) => {
+  res.json(await vendorOptions());
+}));
+router.post('/vendors', asyncHandler(async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim().replace(/\s+/g, ' ') : '';
+  if (!name || name.length > 200) throw new HttpError(400, 'Vendor name must contain 1–200 characters');
+  const normalizedName = vendorKey(name);
+  const existing = (await vendorOptions()).find((v) => vendorKey(v.name) === normalizedName);
+  if (existing) return res.json(existing);
+  let vendor;
+  try {
+    vendor = await RepairVendor.findOneAndUpdate({ normalizedName }, {
+      $setOnInsert: { name, normalizedName },
+    }, { upsert: true, new: true, runValidators: true });
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+    vendor = await RepairVendor.findOne({ normalizedName });
+    if (!vendor) throw err;
+  }
+  res.status(201).json({ name: vendor.name });
+}));
 
 // GET /api/repairs?status=Damaged|In repair|Repaired|Scrapped&department=<id>&search=&page=&limit=
 router.get(
