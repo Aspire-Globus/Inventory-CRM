@@ -42,6 +42,7 @@ const assignmentSchema = new mongoose.Schema(
     department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department' },
     departmentName: { type: String, default: '' },
 
+    serialNumbers: { type: [String], default: [] }, // serials recorded at issue, retained for history
     quantity: { type: Number, required: true, min: 1 },
     returnedQuantity: { type: Number, default: 0, min: 0 }, // back to stock + handed to someone else
     transferredQuantity: { type: Number, default: 0, min: 0 }, // part of returnedQuantity that was reassigned

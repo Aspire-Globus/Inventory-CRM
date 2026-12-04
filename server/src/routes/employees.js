@@ -89,7 +89,7 @@ router.get(
       // show model/specs beside each assigned asset. Assignment snapshot fields
       // still keep the historical item/category names intact.
       Assignment.find({ employee: employee._id })
-        .populate('item', 'name category subCategory brand model specs status')
+        .populate('item', 'name category subCategory brand model specs status unitPrice')
         .sort({ issueDate: -1, createdAt: -1 }),
       Activity.find({ employee: employee._id }).sort({ date: -1, createdAt: -1 }),
     ]);

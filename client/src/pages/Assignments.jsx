@@ -1,3 +1,4 @@
+import { serialLabel, assignmentPrice } from '../components/assignmentValues.js';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, downloadCSV, fmtDate, today } from '../api.js';
@@ -109,7 +110,7 @@ export default function Assignments() {
     downloadCSV('assignments-selected.csv', sel.selectedRows.map((a) => ({
       'Issue Date': fmtDate(a.issueDate), Item: a.itemName, Category: a.category, 'Employee ID': a.employeeCode,
       Employee: a.employeeName, Department: a.departmentName, Issued: a.quantity, Returned: a.returnedQuantity,
-      Holding: a.outstandingQuantity, Status: a.status,
+      Holding: a.outstandingQuantity, 'Serial Number (issued)': serialLabel(a), 'Current holding value': assignmentPrice(a, a.outstandingQuantity), Status: a.status,
     })));
 
   return (
@@ -163,6 +164,7 @@ export default function Assignments() {
                   {th('Issued', 'quantity', 'num')}
                   {th('Returned', 'returnedQuantity', 'num')}
                   {th('Holding', 'outstandingQuantity', 'num')}
+                  <th>Serial Number (issued)</th><th>Price (₹)</th>
                   {th('Status', 'status')}
                   <th className="text-right">Action</th>
                 </tr>
@@ -184,6 +186,8 @@ export default function Assignments() {
                     <td className="text-right tabular-nums">{a.quantity}</td>
                     <td className="text-right tabular-nums">{a.returnedQuantity}</td>
                     <td className="text-right tabular-nums font-semibold">{a.outstandingQuantity}</td>
+                    <td className="break-all">{serialLabel(a)}</td>
+                    <td className="whitespace-nowrap">{assignmentPrice(a, a.outstandingQuantity)}</td>
                     <td className="whitespace-nowrap">
                       <StatusBadge status={assignmentStatus(a)} />
                       {/* What happened to the units that are no longer with this employee */}

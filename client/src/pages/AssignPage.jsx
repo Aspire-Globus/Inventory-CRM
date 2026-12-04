@@ -10,6 +10,8 @@ import { useAuth } from '../auth.jsx';
 import { AddStock, ItemForm } from './Inventory.jsx';
 import { useCategories } from '../categories.jsx';
 
+import { money } from '../components/assignmentValues.js';
+
 const EMPTY_EMP = { code: '', name: '', designation: '', location: '' };
 
 import ConfigurationForm from '../components/ConfigurationForm.jsx';
@@ -35,6 +37,8 @@ export default function AssignPage() {
 
   const [itemId, setItemId] = useState(params.get('item') || '');
   const [quantity, setQuantity] = useState(1);
+  const [serialText, setSerialText] = useState('');
+  useEffect(() => setSerialText(''), [itemId]);
   const [issueDate, setIssueDate] = useState(today());
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -54,6 +58,7 @@ export default function AssignPage() {
     await reloadItems();
     setItemId(updated._id);
     setQuantity(1);
+    setSerialText('');
   };
   const pickItem = (id) => {
     setItemId(id);
@@ -194,7 +199,8 @@ export default function AssignPage() {
     if (!employeeReady) return toast('Complete the department and employee details', 'error');
     setSaving(true);
     try {
-      const body = { itemId, quantity: Number(quantity), issueDate, notes };
+      const serialNumbers = serialText.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const body = { itemId, quantity: Number(quantity), issueDate, notes, serialNumbers };
       if (found) body.employeeId = found._id;
       else Object.assign(body, {
         departmentId,
@@ -216,6 +222,7 @@ export default function AssignPage() {
   const reset = () => {
     setResult(null);
     setQuantity(1);
+    setSerialText('');
     setNotes('');
     setEmp(EMPTY_EMP);
     setFound(null);
@@ -424,6 +431,15 @@ export default function AssignPage() {
               required
             />
             {tooMany && <span className="field-error text-xs text-danger">Exceeds available stock</span>}
+          </Field>
+          <Field label="Serial Number (Optional)" hint="One serial number per line; leave blank if unavailable.">
+            <textarea rows={2} value={serialText} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number(s)" />
+          </Field>
+          <Field label="Unit Price (₹)">
+            <input readOnly value={money(item?.unitPrice)} />
+          </Field>
+          <Field label="Total Price (₹)">
+            <input readOnly value={money(item?.unitPrice == null ? null : item.unitPrice * Math.max(0, Number(quantity) || 0))} />
           </Field>
           <Field label="Issue Date" required>
             <input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} required />

@@ -1,3 +1,4 @@
+import { serialLabel, assignmentPrice } from '../components/assignmentValues.js';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
@@ -114,7 +115,7 @@ export default function EmployeeDetail() {
             <div className={tw.tableWrap}>
               <table className={tw.table}>
                 <thead>
-                  <tr><th>#</th><th>Item</th><th>Category</th><th>Configuration</th><th className="text-right tabular-nums">Quantity</th><th>Issue Date</th><th>Notes</th><th className="text-right">Action</th></tr>
+                  <tr><th>#</th><th>Item</th><th>Category</th><th>Configuration</th><th className="text-right tabular-nums">Quantity</th><th>Serial Number (issued)</th><th>Price (₹)</th><th>Issue Date</th><th>Notes</th><th className="text-right">Action</th></tr>
                 </thead>
                 <tbody>
                   {active.map((a, i) => (
@@ -134,6 +135,8 @@ export default function EmployeeDetail() {
                         {a.outstandingQuantity}
                         {a.returnedQuantity > 0 && <small className="text-muted"> / {a.quantity}</small>}
                       </td>
+                      <td className="break-all">{serialLabel(a)}</td>
+                      <td className="whitespace-nowrap">{assignmentPrice(a, a.outstandingQuantity)}</td>
                       <td>{fmtDate(a.issueDate)}</td>
                       <td className="text-muted">{a.notes || '—'}</td>
                       <td className="text-right whitespace-nowrap">
@@ -182,7 +185,7 @@ export default function EmployeeDetail() {
             <div className={tw.tableWrap}>
               <table className={tw.table}>
                 <thead>
-                  <tr><th>Item</th><th>Configuration</th><th className="text-right tabular-nums">Issued</th><th className="text-right tabular-nums">Returned</th><th>Issue Date</th><th>Returns</th><th>Status</th></tr>
+                  <tr><th>Item</th><th>Configuration</th><th className="text-right tabular-nums">Issued</th><th className="text-right tabular-nums">Returned</th><th>Serial Number (issued)</th><th>Price (₹)</th><th>Issue Date</th><th>Returns</th><th>Status</th></tr>
                 </thead>
                 <tbody>
                   {assignments.map((a) => (
@@ -191,6 +194,8 @@ export default function EmployeeDetail() {
                       <td className="text-muted text-[12.5px] max-w-[300px]">{configuration(a)}</td>
                       <td className="text-right tabular-nums">{a.quantity}</td>
                       <td className="text-right tabular-nums">{a.returnedQuantity}</td>
+                      <td className="break-all">{serialLabel(a)}</td>
+                      <td className="whitespace-nowrap">{assignmentPrice(a, a.quantity)}</td>
                       <td>{fmtDate(a.issueDate)}</td>
                       <td className="text-muted text-[12.5px]">
                         {a.returns.length ? a.returns.map((r) => `${r.quantity} on ${fmtDate(r.returnDate)}`).join(', ') : '—'}

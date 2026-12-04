@@ -58,8 +58,11 @@ async function resolveEmployee({ employeeId, employeeCode, employeeName, departm
   return { employee: emp, created: true };
 }
 
-export async function assignItem({ itemId, quantity, issueDate, notes, transferredFrom, ...who }) {
+export async function assignItem({ itemId, quantity, issueDate, notes, serialNumbers = [], transferredFrom, ...who }) {
   const qty = toInt(quantity, 'Quantity');
+  if (!Array.isArray(serialNumbers) || serialNumbers.some(s => typeof s !== 'string' || s.length > 200)) throw new HttpError(400, 'Invalid serial numbers');
+  const serials = serialNumbers.map(s => s.trim()).filter(Boolean);
+  if (serials.length > qty || new Set(serials.map(s => s.toLowerCase())).size !== serials.length) throw new HttpError(400, 'Enter at most one unique serial number per unit');
 
   // Check stock before creating any new employee record
   const check = await Item.findById(itemId);
@@ -91,7 +94,7 @@ export async function assignItem({ itemId, quantity, issueDate, notes, transferr
       ? null
       : await Assignment.findOneAndUpdate(
           { employee: employee._id, item: item._id, status: { $in: ['Assigned', 'Partially Returned'] }, transferredFrom: { $exists: false } },
-          { $inc: { quantity: qty }, $push: { additions: { quantity: qty, date, notes: notes || '' } } },
+          { $inc: { quantity: qty }, $push: { additions: { quantity: qty, date, notes: notes || '' }, serialNumbers: { $each: serials } } },
           { new: true, sort: { issueDate: 1 } }
         );
     if (open) {
@@ -114,6 +117,7 @@ export async function assignItem({ itemId, quantity, issueDate, notes, transferr
       department: employee.department?._id,
       departmentName: employee.department?.name || '',
       quantity: qty,
+      serialNumbers: serials,
       issueDate: issueDate ? new Date(issueDate) : new Date(),
       notes: notes || '',
       ...(transferredFrom && { transferredFrom }),

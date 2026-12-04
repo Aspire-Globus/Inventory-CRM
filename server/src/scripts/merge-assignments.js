@@ -45,7 +45,7 @@ async function main() {
       { _id: keep._id },
       {
         $inc: { quantity: extra.reduce((n, r) => n + r.quantity, 0) },
-        $push: { additions: { $each: extra.map((r) => ({ quantity: r.quantity, date: r.issueDate, notes: r.notes || 'Merged from a separate row' })) } },
+        $push: { serialNumbers: { $each: extra.flatMap(r => r.serialNumbers || []) }, additions: { $each: extra.map((r) => ({ quantity: r.quantity, date: r.issueDate, notes: r.notes || 'Merged from a separate row' })) } },
       }
     );
     // Stock history and notifications now point at the kept row

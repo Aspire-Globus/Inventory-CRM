@@ -13,6 +13,7 @@ import { crmEnabled, employeeByCode } from '../services/crm.js';
 import { fmtDay } from '../utils/http.js';
 
 const router = Router();
+const withPrice = rows => rows.map(row => { const a = row.toJSON(); return { ...a, item: a.item?._id ?? null, unitPrice: a.item?.unitPrice ?? null }; });
 
 // Filters shared by the list and the summary
 // status: Active (still with the employee) | Assigned | Partially Returned | Returned
@@ -26,7 +27,7 @@ function listFilter({ status, search, item, department, category, employee }) {
   if (category) filter.category = category;
   if (search) {
     const rx = { $regex: escapeRegex(search), $options: 'i' };
-    filter.$or = [{ employeeCode: rx }, { employeeName: rx }, { itemName: rx }];
+    filter.$or = [{ employeeCode: rx }, { employeeName: rx }, { itemName: rx }, { serialNumbers: rx }];
   }
   return filter;
 }
@@ -39,12 +40,12 @@ router.get(
     const p = pageParams(req.query);
     if (p) {
       const [rows, total] = await Promise.all([
-        Assignment.find(filter).sort({ issueDate: -1, createdAt: -1 }).skip(p.skip).limit(p.limit),
+        Assignment.find(filter).populate('item', 'unitPrice').sort({ issueDate: -1, createdAt: -1 }).skip(p.skip).limit(p.limit),
         Assignment.countDocuments(filter),
       ]);
-      return res.json(paged(rows, total, p));
+      return res.json(paged(withPrice(rows), total, p));
     }
-    res.json(await Assignment.find(filter).sort({ issueDate: -1, createdAt: -1 }).limit(Math.min(Number(limit) || 2000, 5000)));
+    res.json(withPrice(await Assignment.find(filter).populate('item', 'unitPrice').sort({ issueDate: -1, createdAt: -1 }).limit(Math.min(Number(limit) || 2000, 5000))));
   })
 );
 
@@ -86,11 +87,11 @@ router.get(
 router.post(
   '/',
   asyncHandler(async (req, res) => {
-    const { itemId, employeeId, employeeCode, employeeName, departmentId, designation, location, quantity, issueDate, notes } = req.body;
+    const { itemId, employeeId, employeeCode, employeeName, departmentId, designation, location, quantity, issueDate, notes, serialNumbers } = req.body;
     if (!itemId) throw new HttpError(400, 'Item is required');
     if (!employeeId && !employeeCode) throw new HttpError(400, 'Employee ID is required');
     const result = await assignItem({
-      itemId, employeeId, employeeCode, employeeName, departmentId, designation, location, quantity, issueDate, notes,
+      itemId, employeeId, employeeCode, employeeName, departmentId, designation, location, quantity, issueDate, notes, serialNumbers,
     });
     const a = result.assignment;
     if (result.merged) {
