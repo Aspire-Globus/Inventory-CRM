@@ -7,13 +7,27 @@ import { PageSkeleton } from '../components/Skeleton.jsx';
 import { useCategories } from '../categories.jsx';
 import { useAuth } from '../auth.jsx';
 
+// Keep category cards in the same fixed order on Dashboard and Inventory.
+const categoryPriority = (name) => {
+  const key = String(name || '').trim().toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
+  const groups = [
+    ['system', 'systems'],
+    ['monitor', 'monitors'],
+    ['keyboard', 'keyboards'],
+    ['mouse', 'mice'],
+    ['cable', 'cables', 'wire cable', 'wire cables', 'wired cable', 'wired cables'],
+  ];
+  const rank = groups.findIndex((group) => group.includes(key));
+  return rank === -1 ? groups.length : rank;
+};
+
 // Stock per category: Total, In use (with employees) and Available (on the shelf)
 export function CategoryCards({ data }) {
   const cats = useCategories();
   if (!data?.length) return null;
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
-      {data.map((c) => {
+      {[...data].sort((a, b) => categoryPriority(a.category) - categoryPriority(b.category) || String(a.category).localeCompare(String(b.category), undefined, { sensitivity: 'base' })).map((c) => {
         const inUse = c.assigned ?? c.total - c.available - (c.repair || 0);
         const usedPct = c.total ? Math.round((inUse / c.total) * 100) : 0;
         // Low = at least one item in this category is at / below its own alert level
