@@ -84,6 +84,25 @@ router.get(
   })
 );
 
+// Correct issued serial numbers without modifying stock or the shared item.
+router.patch('/:id/serial-numbers', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid assignment ID');
+  const { serialNumbers } = req.body;
+  if (!Array.isArray(serialNumbers) || serialNumbers.some(s => typeof s !== 'string' || s.length > 200)) throw new HttpError(400, 'Invalid serial numbers');
+  const serials = serialNumbers.map(s => s.trim()).filter(Boolean);
+  const a = await Assignment.findById(req.params.id);
+  if (!a) throw new HttpError(404, 'Assignment not found');
+  if (a.quantity <= a.returnedQuantity) throw new HttpError(400, 'Assignment is closed');
+  if (serials.length > a.quantity || new Set(serials.map(s => s.toLowerCase())).size !== serials.length) throw new HttpError(400, 'Enter at most one unique serial number per issued unit');
+  const item = await Item.findById(a.item);
+  if (!item || item.status === 'Inactive') throw new HttpError(400, 'Item is unavailable or inactive');
+  const before = (a.serialNumbers || []).join(', ');
+  const updated = await Assignment.findOneAndUpdate({ _id: a._id, quantity: a.quantity, returnedQuantity: a.returnedQuantity, ...((a.serialNumbers || []).length ? { serialNumbers: a.serialNumbers } : { $or: [{ serialNumbers: { $exists: false } }, { serialNumbers: { $size: 0 } }] }) }, { $set: { serialNumbers: serials } }, { new: true, runValidators: true });
+  if (!updated) throw new HttpError(409, 'Assignment changed; reload and try again');
+  await notify(req, { action: 'updated', entity: 'Assignment', entityId: a._id, entityName: a.itemName, message: `${req.user.name} updated serial numbers for ${a.itemName} assigned to ${a.employeeName}`, changes: [{ field: 'Serial Number', from: before || '—', to: serials.join(', ') || '—' }] });
+  res.json(updated);
+}));
+
 router.post(
   '/',
   asyncHandler(async (req, res) => {

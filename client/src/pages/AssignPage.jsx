@@ -432,7 +432,7 @@ export default function AssignPage() {
             />
             {tooMany && <span className="field-error text-xs text-danger">Exceeds available stock</span>}
           </Field>
-          <Field label="Serial Number (Optional)" hint="One serial number per line; leave blank if unavailable.">
+          <Field label="Serial Number" hint="">
             <textarea rows={2} value={serialText} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number(s)" />
           </Field>
           <Field label="Unit Price (₹)">

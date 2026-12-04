@@ -126,7 +126,7 @@ export default function EmployeeDetail() {
                       <td className="text-muted text-[12.5px] max-w-[300px]">
                         <div>{configuration(a)}</div>
                         {canRepair && a.item?._id && a.item.status !== 'Inactive' && (
-                          <button type="button" className="mt-1 border-0 bg-transparent p-0 text-brand font-medium cursor-pointer hover:underline inline-flex items-center gap-1" onClick={() => setEditingConfig(a.item)}>
+                          <button type="button" className="mt-1 border-0 bg-transparent p-0 text-brand font-medium cursor-pointer hover:underline inline-flex items-center gap-1" onClick={() => setEditingConfig(a)}>
                             <Icon name="edit" size={13} /> Edit Configuration
                           </button>
                         )}
@@ -213,7 +213,7 @@ export default function EmployeeDetail() {
 
       {editingConfig && (
         <Modal title="Edit Item Configuration" width={680} onClose={() => setEditingConfig(null)}>
-          <ConfigurationForm key={editingConfig._id} item={editingConfig} onCancel={() => setEditingConfig(null)} onSaved={() => { setEditingConfig(null); reload(); }} />
+          <ConfigurationForm key={editingConfig._id} item={editingConfig.item} assignment={can('assignments') ? editingConfig : null} onSerialSaved={reload} onCancel={() => setEditingConfig(null)} onSaved={() => { setEditingConfig(null); reload(); }} />
         </Modal>
       )}
       {damaging && (
