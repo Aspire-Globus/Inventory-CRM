@@ -1,4 +1,4 @@
 import mongoose from 'mongoose';
-const schema=new mongoose.Schema({email:String,messageId:String,name:String,subject:String,receivedAt:Date,amount:Number,currency:String,cycle:String,decision:{type:String,enum:['pending','reviewed','dismissed'],default:'pending'}},{timestamps:true});
+const schema=new mongoose.Schema({email:String,messageId:String,name:String,subject:String,receivedAt:Date,renewalDate:Date,amount:Number,currency:String,cycle:String,decision:{type:String,enum:['pending','reviewed','dismissed'],default:'pending'}},{timestamps:true});
 schema.index({email:1,messageId:1},{unique:true});
 export default mongoose.model('GmailDetection',schema);

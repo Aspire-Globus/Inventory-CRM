@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import itemRoutes from './routes/items.js';
+import { startSubscriptionReminders } from './services/subscriptionReminders.js';
 import gmailRoutes from './routes/gmail.js';
 import { startGmailSync } from './services/gmailService.js';
 import subscriptionRoutes from './routes/subscriptions.js';
@@ -170,6 +171,7 @@ mongoose
     await ensureCategories();
     await syncAssignments();
     startGmailSync();
+    startSubscriptionReminders();
     startCrmSync(); // employees & departments from the CRM (when CRM_BASE_URL + SERVICE_API_KEY are set)
     await migrateInlinePictures().catch((err) => console.warn('Picture clean-up skipped:', err.message));
     await syncAllItemCopies().catch((err) => console.warn('Item name sync skipped:', err.message)); // old edits -> current names
