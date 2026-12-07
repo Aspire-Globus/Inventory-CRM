@@ -39,6 +39,12 @@ async function request(path, { method = 'GET', body, params } = {}) {
 }
 
 export const api = {
+  gmailConnect: () => request('/subscriptions/gmail/connect',{method:'POST'}),
+  gmailAccounts: () => request('/subscriptions/gmail/accounts'),
+  gmailDetections: () => request('/subscriptions/gmail/detections'),
+  gmailSync: id => request(`/subscriptions/gmail/sync/${id}`,{method:'POST'}),
+  gmailDecision: (id,decision) => request(`/subscriptions/gmail/detections/${id}/decision`,{method:'POST',body:{decision}}),
+  gmailDisconnect: id => request(`/subscriptions/gmail/accounts/${id}`,{method:'DELETE'}),
   subscriptions: () => request('/subscriptions'),
   createSubscription: body => request('/subscriptions',{method:'POST',body}),
   updateSubscription: (id,body) => request(`/subscriptions/${id}`,{method:'PUT',body}),

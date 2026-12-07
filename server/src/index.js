@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import itemRoutes from './routes/items.js';
+import gmailRoutes from './routes/gmail.js';
+import { startGmailSync } from './services/gmailService.js';
 import subscriptionRoutes from './routes/subscriptions.js';
 import categoryRoutes, { ensureCategories } from './routes/categories.js';
 import { syncAssignments } from './services/stock.js';
@@ -56,7 +58,7 @@ app.use(
 );
 app.use(compression()); // gzip every answer: JSON lists get 5–10× smaller, so they arrive faster
 app.use(express.json({ limit: '5mb' })); // allows small item images as data URLs
-app.use(morgan('dev'));
+app.use(morgan('dev', { skip: req => req.path === '/api/subscriptions/gmail/callback' }));
 
 // Uploaded pictures (item images): /uploads/items/<file>
 app.use('/uploads', express.static(UPLOAD_ROOT, { maxAge: '30d', immutable: true }));
@@ -86,6 +88,7 @@ app.use('/api/auth', authRoutes); // login is public; /me routes check the token
 // Staff + Admin: full access to inventory, employees, departments, assignments (deletes go to the Recycle Bin).
 // Admin only: users, Recycle Bin (restore / permanent delete) and change notifications.
 // Permissions are set per user on the Users page (Administrators always have all of them).
+app.use('/api/subscriptions/gmail', gmailRoutes);
 app.use('/api/subscriptions', requireAuth, requirePerm('subscriptions'), subscriptionRoutes);
 app.use('/api/items', requireAuth, writePerm('inventory'), itemRoutes);
 app.use('/api/categories', requireAuth, writePerm('inventory'), categoryRoutes);
@@ -166,6 +169,7 @@ mongoose
     await ensureAdmin();
     await ensureCategories();
     await syncAssignments();
+    startGmailSync();
     startCrmSync(); // employees & departments from the CRM (when CRM_BASE_URL + SERVICE_API_KEY are set)
     await migrateInlinePictures().catch((err) => console.warn('Picture clean-up skipped:', err.message));
     await syncAllItemCopies().catch((err) => console.warn('Item name sync skipped:', err.message)); // old edits -> current names

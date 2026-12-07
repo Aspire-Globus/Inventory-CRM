@@ -3,13 +3,14 @@ import { api, fmtDate } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Modal, useAsync, useToast } from '../components/ui.jsx';
 import { tw } from '../components/tw.js';
+import GmailSubscriptions from '../components/GmailSubscriptions.jsx';
 import Icon from '../components/Icons.jsx';
 const blank = {name:'',plan:'',accountEmail:'',department:'',amount:'',currency:'INR',cycle:'Monthly',seats:1,purchaseDate:'',renewalDate:'',status:'Active',autoRenew:false,url:'',notes:''};
 const fmt = (n,c) => new Intl.NumberFormat('en-IN',{style:'currency',currency:c}).format(n);
 const monthly = {Monthly:1,Quarterly:3,Yearly:12};
 const dateOnly = d => d ? String(d).slice(0,10) : '';
-function Form({initial,onClose,onSaved}) {
-  const [form,setForm] = useState(()=>({...blank,...initial,purchaseDate:dateOnly(initial?.purchaseDate),renewalDate:dateOnly(initial?.renewalDate)}));
+function Form({initial,prefill,onClose,onSaved}) {
+  const [form,setForm] = useState(()=>({...blank,...prefill,...initial,purchaseDate:dateOnly(initial?.purchaseDate||prefill?.purchaseDate),renewalDate:dateOnly(initial?.renewalDate)}));
   const [busy,setBusy] = useState(false); const [error,setError] = useState('');
   const set = (k,v)=>setForm(s=>({...s,[k]:v}));
   const field = (k,label,type='text',required=false,extra={}) => <label className="flex flex-col gap-1.5 text-sm font-medium">{label}<input type={type} required={required} value={form[k]??''} onChange={e=>set(k,e.target.value)} {...extra}/></label>;
@@ -32,6 +33,7 @@ function Form({initial,onClose,onSaved}) {
 }
 export default function Subscriptions() {
   const {isAdmin}=useAuth(); const toast=useToast(); const {data,loading,error,reload}=useAsync(api.subscriptions);
+  const [gmailVersion,setGmailVersion]=useState(0);
   const [search,setSearch]=useState(''); const [filter,setFilter]=useState(''); const [modal,setModal]=useState(null); const [busy,setBusy]=useState(false);
   const all=data||[]; const active=all.filter(x=>x.status==='Active'); const today=new Date().toISOString().slice(0,10); const end=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
   const due=active.filter(x=>x.renewalDate && dateOnly(x.renewalDate)>=today && dateOnly(x.renewalDate)<=end);
@@ -39,11 +41,12 @@ export default function Subscriptions() {
   const rows=all.filter(x=>(!filter||x.status===filter)&&[x.name,x.plan,x.accountEmail,x.department].join(' ').toLowerCase().includes(search.toLowerCase()));
   async function remove(x){if(busy||!confirm(`Move ${x.name} to Recycle Bin? This does not cancel the actual membership.`))return;setBusy(true);try{await api.deleteSubscription(x._id);toast('Subscription moved to Recycle Bin');reload();}catch(e){toast(e.message,'error');}finally{setBusy(false);}}
   return <><div className={tw.pageHead}><h1>Subscriptions &amp; Memberships</h1><button className={tw.btnPrimary} onClick={()=>setModal({})}><Icon name="plus" size={18}/> Add Subscription</button></div>
+    {isAdmin&&<GmailSubscriptions version={gmailVersion} onReview={d=>{const matches=all.filter(x=>x.name.toLowerCase()===d.name.toLowerCase()&&x.accountEmail.toLowerCase()===d.email.toLowerCase());if(matches.length&&confirm('A matching subscription exists. Mark this receipt reviewed instead of creating another membership?')){api.gmailDecision(d._id,'reviewed').then(()=>setGmailVersion(v=>v+1)).catch(e=>toast(e.message,'error'));return;}setModal({detection:d,prefill:{name:d.name,accountEmail:d.email,amount:d.amount??'',currency:d.currency||'INR',cycle:d.cycle||'Custom',purchaseDate:d.receivedAt,notes:'Detected billing email: '+d.subject}});}}/>}
     <div className="grid grid-cols-4 max-lg:grid-cols-2 gap-3 mb-4">
       {[["Active subscriptions",active.length],["Monthly recurring",Object.entries(totals).map(([c,n])=>fmt(n,c)).join(' / ')||'—'],["Renewals in 7 days",due.length],["Annual recurring",Object.entries(totals).map(([c,n])=>fmt(n*12,c)).join(' / ')||'—']].map(([label,value])=><div key={label} className="bg-white rounded-xl border border-line p-4"><p className="text-muted text-sm">{label}</p><strong className="text-xl break-words">{value}</strong></div>)}
     </div><p className="text-muted text-sm mb-4">Manually verified billing records. Recurring estimates exclude lifetime and custom plans; currencies are kept separate. Renewal dates are not verified with providers.</p>
     <section className={tw.card}><div className={tw.cardHead}><h2>All Subscriptions</h2><div className={tw.filters}><input aria-label="Search subscriptions" placeholder="Search subscriptions…" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">All statuses</option>{['Active','Cancelled','Expired'].map(s=><option key={s}>{s}</option>)}</select></div></div>
     {loading?<p className="p-4">Loading…</p>:error?<p className="p-4 text-danger">{error.message}</p>:!rows.length?<p className="p-6 text-muted">No subscriptions found. Add your first membership.</p>:<div className={tw.tableWrap}><table className={tw.table}><thead><tr>{['Tool / Plan','Account','Department','Amount','Cycle','Seats','Next renewal','Status','Action'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{rows.map(x=><tr key={x._id}><td><strong>{x.name}</strong><div className="text-muted text-xs">{x.plan}</div></td><td>{x.accountEmail||'—'}</td><td>{x.department||'—'}</td><td>{fmt(x.amount,x.currency)}</td><td>{x.cycle}</td><td>{x.seats}</td><td>{fmtDate(x.renewalDate)}{x.status==='Active'&&x.renewalDate&&dateOnly(x.renewalDate)<=end&&<div className="text-warn text-xs">{dateOnly(x.renewalDate)<today?'Overdue':'Renewal due'}</div>}</td><td>{x.status}</td><td><div className="flex gap-2"><button className={tw.btnSm} onClick={()=>setModal({initial:x})}>Edit</button>{isAdmin&&<button disabled={busy} className={tw.btnSmDanger} onClick={()=>remove(x)}>Delete</button>}</div></td></tr>)}</tbody></table></div>}</section>
-    {modal&&<Modal title={modal.initial?'Edit Subscription':'Add Subscription'} onClose={()=>setModal(null)} width={760}><Form initial={modal.initial} onClose={()=>setModal(null)} onSaved={()=>{setModal(null);toast('Subscription saved');reload();}}/></Modal>}
+    {modal&&<Modal title={modal.initial?'Edit Subscription':'Add Subscription'} onClose={()=>setModal(null)} width={760}><Form initial={modal.initial} prefill={modal.prefill} onClose={()=>setModal(null)} onSaved={()=>{if(modal.detection)api.gmailDecision(modal.detection._id,'reviewed').then(()=>setGmailVersion(v=>v+1)).catch(e=>toast('Subscription saved but detection could not be marked reviewed','error'));setModal(null);toast('Subscription saved');reload();}}/></Modal>}
   </>;
 }
