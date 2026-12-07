@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import Repair from '../models/Repair.js';
+import { requireAdmin } from '../middleware/auth.js';
+import { safeTrash } from '../services/safeTrash.js';
 import Item, { IS_LOW_EXPR } from '../models/Item.js';
 import Category from '../models/Category.js';
 import Assignment, { CLOSED } from '../models/Assignment.js';
@@ -455,8 +458,16 @@ router.patch(
   })
 );
 
-router.delete('/:id', (req, res) =>
-  res.status(405).json({ message: 'Inventory items cannot be deleted. Mark the item Inactive instead: PATCH /api/items/:id/status {"status":"Inactive"}' })
-);
+router.delete('/:id', requireAdmin, asyncHandler(async (req,res) => {
+  await safeTrash(req, Item, 'Item', async (item, session) => {
+    if (item.status !== 'Inactive' || item.assignedQuantity > 0 || (item.outOfServiceQuantity || 0) > 0)
+      throw new HttpError(409,'Only inactive items with no assigned or damaged stock can be deleted');
+    if (await Assignment.exists({item:item._id}).session(session) || await Repair.exists({item:item._id}).session(session) || await Activity.exists({item:item._id}).session(session))
+      throw new HttpError(409,'This item has history. Keep it inactive instead.');
+    if (await (await import('../models/Trash.js')).default.exists({kind:'Repair','data.item':item._id}).session(session))
+      throw new HttpError(409,'This item has archived repair history.');
+  });
+  res.json({ok:true});
+}));
 
 export default router;

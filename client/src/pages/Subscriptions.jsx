@@ -1,0 +1,49 @@
+import { useState } from 'react';
+import { api, fmtDate } from '../api.js';
+import { useAuth } from '../auth.jsx';
+import { Modal, useAsync, useToast } from '../components/ui.jsx';
+import { tw } from '../components/tw.js';
+import Icon from '../components/Icons.jsx';
+const blank = {name:'',plan:'',accountEmail:'',department:'',amount:'',currency:'INR',cycle:'Monthly',seats:1,purchaseDate:'',renewalDate:'',status:'Active',autoRenew:false,url:'',notes:''};
+const fmt = (n,c) => new Intl.NumberFormat('en-IN',{style:'currency',currency:c}).format(n);
+const monthly = {Monthly:1,Quarterly:3,Yearly:12};
+const dateOnly = d => d ? String(d).slice(0,10) : '';
+function Form({initial,onClose,onSaved}) {
+  const [form,setForm] = useState(()=>({...blank,...initial,purchaseDate:dateOnly(initial?.purchaseDate),renewalDate:dateOnly(initial?.renewalDate)}));
+  const [busy,setBusy] = useState(false); const [error,setError] = useState('');
+  const set = (k,v)=>setForm(s=>({...s,[k]:v}));
+  const field = (k,label,type='text',required=false,extra={}) => <label className="flex flex-col gap-1.5 text-sm font-medium">{label}<input type={type} required={required} value={form[k]??''} onChange={e=>set(k,e.target.value)} {...extra}/></label>;
+  const select = (k,label,opts) => <label className="flex flex-col gap-1.5 text-sm font-medium">{label}<select value={form[k]} onChange={e=>set(k,e.target.value)}>{opts.map(o=><option key={o}>{o}</option>)}</select></label>;
+  async function save(e) { e.preventDefault(); if(busy)return; setBusy(true); setError(''); try { const data={...form,amount:Number(form.amount),seats:Number(form.seats)}; await (initial?api.updateSubscription(initial._id,data):api.createSubscription(data)); onSaved(); } catch(e){setError(e.message);} finally {setBusy(false);} }
+  return <form onSubmit={save} className="flex flex-col gap-4">
+    <div className="grid grid-cols-2 max-sm:grid-cols-1 gap-4">
+      {field('name','Software / Tool *','text',true)}{field('plan','Membership plan')}
+      {field('accountEmail','Registered email','email')}{field('department','Department')}
+      {field('amount','Amount per billing cycle *','number',true,{min:0,step:'0.01'})}{select('currency','Currency',['INR','USD','EUR','GBP'])}
+      {select('cycle','Billing cycle',['Monthly','Quarterly','Yearly','Lifetime','Custom'])}{field('seats','Number of licenses *','number',true,{min:1,step:1})}
+      {field('purchaseDate','Purchase date','date')}{field('renewalDate','Next renewal date','date')}
+      {select('status','Status',['Active','Cancelled','Expired'])}{field('url','Management URL','url')}
+    </div>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={form.autoRenew} onChange={e=>set('autoRenew',e.target.checked)}/> Auto-renewal enabled</label>
+    <label className="flex flex-col gap-1.5 text-sm">Notes<textarea rows={3} value={form.notes} onChange={e=>set('notes',e.target.value)}/></label>
+    {error && <p className="text-danger" role="alert">{error}</p>}
+    <div className="flex justify-end gap-2"><button type="button" className={tw.btn} onClick={onClose}>Cancel</button><button disabled={busy} className={tw.btnPrimary}>{busy?'Saving…':'Save Subscription'}</button></div>
+  </form>;
+}
+export default function Subscriptions() {
+  const {isAdmin}=useAuth(); const toast=useToast(); const {data,loading,error,reload}=useAsync(api.subscriptions);
+  const [search,setSearch]=useState(''); const [filter,setFilter]=useState(''); const [modal,setModal]=useState(null); const [busy,setBusy]=useState(false);
+  const all=data||[]; const active=all.filter(x=>x.status==='Active'); const today=new Date().toISOString().slice(0,10); const end=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
+  const due=active.filter(x=>x.renewalDate && dateOnly(x.renewalDate)>=today && dateOnly(x.renewalDate)<=end);
+  const totals={}; active.forEach(x=>{if(monthly[x.cycle])totals[x.currency]=(totals[x.currency]||0)+x.amount/monthly[x.cycle];});
+  const rows=all.filter(x=>(!filter||x.status===filter)&&[x.name,x.plan,x.accountEmail,x.department].join(' ').toLowerCase().includes(search.toLowerCase()));
+  async function remove(x){if(busy||!confirm(`Move ${x.name} to Recycle Bin? This does not cancel the actual membership.`))return;setBusy(true);try{await api.deleteSubscription(x._id);toast('Subscription moved to Recycle Bin');reload();}catch(e){toast(e.message,'error');}finally{setBusy(false);}}
+  return <><div className={tw.pageHead}><h1>Subscriptions &amp; Memberships</h1><button className={tw.btnPrimary} onClick={()=>setModal({})}><Icon name="plus" size={18}/> Add Subscription</button></div>
+    <div className="grid grid-cols-4 max-lg:grid-cols-2 gap-3 mb-4">
+      {[["Active subscriptions",active.length],["Monthly recurring",Object.entries(totals).map(([c,n])=>fmt(n,c)).join(' / ')||'—'],["Renewals in 7 days",due.length],["Annual recurring",Object.entries(totals).map(([c,n])=>fmt(n*12,c)).join(' / ')||'—']].map(([label,value])=><div key={label} className="bg-white rounded-xl border border-line p-4"><p className="text-muted text-sm">{label}</p><strong className="text-xl break-words">{value}</strong></div>)}
+    </div><p className="text-muted text-sm mb-4">Manually verified billing records. Recurring estimates exclude lifetime and custom plans; currencies are kept separate. Renewal dates are not verified with providers.</p>
+    <section className={tw.card}><div className={tw.cardHead}><h2>All Subscriptions</h2><div className={tw.filters}><input aria-label="Search subscriptions" placeholder="Search subscriptions…" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">All statuses</option>{['Active','Cancelled','Expired'].map(s=><option key={s}>{s}</option>)}</select></div></div>
+    {loading?<p className="p-4">Loading…</p>:error?<p className="p-4 text-danger">{error.message}</p>:!rows.length?<p className="p-6 text-muted">No subscriptions found. Add your first membership.</p>:<div className={tw.tableWrap}><table className={tw.table}><thead><tr>{['Tool / Plan','Account','Department','Amount','Cycle','Seats','Next renewal','Status','Action'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{rows.map(x=><tr key={x._id}><td><strong>{x.name}</strong><div className="text-muted text-xs">{x.plan}</div></td><td>{x.accountEmail||'—'}</td><td>{x.department||'—'}</td><td>{fmt(x.amount,x.currency)}</td><td>{x.cycle}</td><td>{x.seats}</td><td>{fmtDate(x.renewalDate)}{x.status==='Active'&&x.renewalDate&&dateOnly(x.renewalDate)<=end&&<div className="text-warn text-xs">{dateOnly(x.renewalDate)<today?'Overdue':'Renewal due'}</div>}</td><td>{x.status}</td><td><div className="flex gap-2"><button className={tw.btnSm} onClick={()=>setModal({initial:x})}>Edit</button>{isAdmin&&<button disabled={busy} className={tw.btnSmDanger} onClick={()=>remove(x)}>Delete</button>}</div></td></tr>)}</tbody></table></div>}</section>
+    {modal&&<Modal title={modal.initial?'Edit Subscription':'Add Subscription'} onClose={()=>setModal(null)} width={760}><Form initial={modal.initial} onClose={()=>setModal(null)} onSaved={()=>{setModal(null);toast('Subscription saved');reload();}}/></Modal>}
+  </>;
+}

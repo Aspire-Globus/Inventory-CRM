@@ -25,7 +25,7 @@ function Card({ label, value, tone, sub, subTone }) {
 }
 
 export default function Repairs() {
-  const { can } = useAuth();
+  const { can, isAdmin } = useAuth();
   const canEdit = can('inventory');
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
@@ -53,7 +53,7 @@ export default function Repairs() {
       setDialog({ type, repair: r });
     }).catch(() => {});
   }, [urlParams]); // eslint-disable-line react-hooks/exhaustive-deps
-  const onAction = (a) => (a.type === 'list' ? setView('list') : setDialog(a));
+  const onAction = (a) => a.type === 'delete' ? removeRepair(a.repair) : (a.type === 'list' ? setView('list') : setDialog(a));
   const { data: departments } = useAsync(api.departments);
   const { data: sum, reload: reloadSum } = useAsync(api.repairSummary);
   const { data, loading, error, reload } = useAsync(() => api.repairs({ status, search, department }), [status, search, department]);
@@ -65,6 +65,11 @@ export default function Repairs() {
 
   const close = () => setDialog(null);
   const done = () => { close(); reload(); reloadSum(); setReloadKey((k) => k + 1); };
+  const removeRepair = async r => {
+    if (!confirm(`Archive repair history for ${r.itemName}? Stock is unchanged, but repair reports will exclude this record until restored.`)) return;
+    try { await api.deleteRepair(r._id); done(); }
+    catch (err) { alert(err.message); }
+  };
 
   const exportCsv = () =>
     downloadCSV('repairs.csv', sorted.map((r) => ({
@@ -104,7 +109,7 @@ export default function Repairs() {
             <Icon name="search" size={16} />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search item, employee or vendor…" />
           </div>
-          <RepairBoard search={search} reloadKey={reloadKey} canEdit={canEdit} onAction={onAction} />
+          <RepairBoard search={search} reloadKey={reloadKey} canEdit={canEdit} canDelete={isAdmin} onAction={onAction} />
         </>
       ) : (<>
       <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
@@ -195,6 +200,7 @@ export default function Repairs() {
                         ) : r.status === 'Lost' ? <span className="text-muted">Written off</span> : <span className="text-muted">—</span>}
                       </td>
                       <td className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {isAdmin && ['Repaired','Scrapped','Lost'].includes(r.status) && <button className={tw.btnSmDanger} onClick={() => removeRepair(r)}><Icon name="trash" size={14}/> Delete</button>}
                         {canEdit && r.status === 'Damaged' && (
                           <span className="inline-flex gap-1.5">
                             <button className={tw.btnSmPrimary} onClick={() => setDialog({ type: 'send', repair: r })}><Icon name="wrench" size={14} /> Send to repair</button>

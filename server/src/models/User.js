@@ -5,6 +5,7 @@ export const ROLES = ['Admin', 'Staff'];
 
 // What a Staff user can be allowed to do. Administrators always have everything.
 export const PERMISSIONS = {
+  subscriptions: 'View and manage software subscriptions',
   inventory: 'Add / edit inventory items, stock and categories',
   departments: 'Add / edit departments',
   employees: 'Add / edit employees',

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import itemRoutes from './routes/items.js';
+import subscriptionRoutes from './routes/subscriptions.js';
 import categoryRoutes, { ensureCategories } from './routes/categories.js';
 import { syncAssignments } from './services/stock.js';
 import employeeRoutes from './routes/employees.js';
@@ -85,6 +86,7 @@ app.use('/api/auth', authRoutes); // login is public; /me routes check the token
 // Staff + Admin: full access to inventory, employees, departments, assignments (deletes go to the Recycle Bin).
 // Admin only: users, Recycle Bin (restore / permanent delete) and change notifications.
 // Permissions are set per user on the Users page (Administrators always have all of them).
+app.use('/api/subscriptions', requireAuth, requirePerm('subscriptions'), subscriptionRoutes);
 app.use('/api/items', requireAuth, writePerm('inventory'), itemRoutes);
 app.use('/api/categories', requireAuth, writePerm('inventory'), categoryRoutes);
 app.use('/api/employees', requireAuth, writePerm('employees'), employeeRoutes);

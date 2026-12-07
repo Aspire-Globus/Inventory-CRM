@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
 import { ToastProvider } from './components/ui.jsx';
+import Subscriptions from './pages/Subscriptions.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Inventory from './pages/Inventory.jsx';
 import Categories from './pages/Categories.jsx';
@@ -37,6 +38,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="employees/:id" element={<EmployeeDetail />} />
             <Route path="assignments" element={<Assignments />} />
             <Route path="assignments/new" element={<RequireAuth perm="assignments"><AssignPage /></RequireAuth>} />
+            <Route path="subscriptions" element={<RequireAuth perm="subscriptions"><Subscriptions /></RequireAuth>} />
             <Route path="repairs" element={<Repairs />} />
             <Route path="departments" element={<Departments />} />
             <Route path="reports" element={<Reports />} />

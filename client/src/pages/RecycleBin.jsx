@@ -7,8 +7,8 @@ import { Pagination, usePagination } from '../components/table.jsx';
 import { TableSkeleton } from '../components/Skeleton.jsx';
 import { tw } from '../components/tw.js';
 
-const KINDS = ['Item', 'Employee', 'Department', 'User', 'Category'];
-const ICON = { Item: 'box', Employee: 'users', Department: 'building', User: 'users', Category: 'Other' };
+const KINDS = ['Item', 'Employee', 'Department', 'User', 'Category', 'Repair', 'Subscription'];
+const ICON = { Item: 'box', Employee: 'users', Department: 'building', User: 'users', Category: 'Other', Repair: 'wrench', Subscription: 'clipboard' };
 const PLURAL = { Category: 'Categories' };
 
 export default function RecycleBin() {

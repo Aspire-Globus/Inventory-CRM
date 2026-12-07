@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { requireAdmin } from '../middleware/auth.js';
+import { safeTrash } from '../services/safeTrash.js';
 import mongoose from 'mongoose';
 import Repair, { DAMAGE_TYPES, REPAIR_BY } from '../models/Repair.js';
 import RepairVendor from '../models/RepairVendor.js';
@@ -251,4 +253,10 @@ router.post(
   })
 );
 
+router.delete('/:id', requireAdmin, asyncHandler(async (req,res) => {
+  await safeTrash(req,Repair,'Repair', async r => {
+    if (!['Repaired','Scrapped','Lost'].includes(r.status)) throw new HttpError(409,'Open repairs cannot be deleted. Complete the repair workflow first.');
+  });
+  res.json({ok:true});
+}));
 export default router;

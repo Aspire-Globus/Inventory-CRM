@@ -30,6 +30,7 @@ const NAV = [
   { to: '/inventory', label: 'Inventory', icon: 'box' },
   { to: '/assignments', label: 'Assignments', icon: 'clipboard' },
   { to: '/repairs', label: 'Repairs', icon: 'wrench', badge: 'repairs' },
+  { to: '/subscriptions', label: 'Subscriptions', icon: 'clipboard', perm: 'subscriptions' },
   { to: '/departments', label: 'Departments', icon: 'building' },
   { to: '/reports', label: 'Reports', icon: 'report' },
   { to: '/users', label: 'Users', icon: 'users', perm: 'users' },

@@ -39,6 +39,12 @@ async function request(path, { method = 'GET', body, params } = {}) {
 }
 
 export const api = {
+  subscriptions: () => request('/subscriptions'),
+  createSubscription: body => request('/subscriptions',{method:'POST',body}),
+  updateSubscription: (id,body) => request(`/subscriptions/${id}`,{method:'PUT',body}),
+  deleteSubscription: id => request(`/subscriptions/${id}`,{method:'DELETE'}),
+  deleteItem: id => request(`/items/${id}`,{method:'DELETE'}),
+  deleteRepair: id => request(`/repairs/${id}`,{method:'DELETE'}),
   // Auth & profile
   login: (body) => request('/auth/login', { method: 'POST', body }),
   me: () => request('/auth/me'),

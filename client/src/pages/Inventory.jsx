@@ -526,7 +526,7 @@ function UsagePanel({ item }) {
 
 export default function Inventory() {
   const toast = useToast();
-  const { can } = useAuth();
+  const { can, isAdmin } = useAuth();
   const canManage = can('inventory');
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -621,6 +621,11 @@ export default function Inventory() {
     reload();
   };
 
+  const removeItem = async (i) => {
+    if (!confirm(`Move "${i.name}" to the Recycle Bin?`)) return;
+    try { await api.deleteItem(i._id); toast('Item moved to Recycle Bin'); sel.clear(); reload(); }
+    catch (err) { toast(err.message,'error'); }
+  };
   const bulkExport = () =>
     downloadCSV('inventory-selected.csv', sel.selectedRows.map((i) => ({
       Item: i.name, Category: i.category, Total: i.totalQuantity, Assigned: i.assignedQuantity, Available: i.availableQuantity, Unit: i.unit,
@@ -741,7 +746,7 @@ export default function Inventory() {
                         actions={
                           i.status === 'Inactive'
                             ? // Inactive = frozen: nothing can be done until it's made Active again
-                              [canManage && { label: 'Mark Active', icon: 'check', onClick: () => setStatusFor([i], 'Active') }]
+                              [canManage && { label: 'Mark Active', icon: 'check', onClick: () => setStatusFor([i], 'Active') }, isAdmin && { label: 'Delete', icon: 'trash', danger: true, onClick: () => removeItem(i) }]
                             : [
                                 i.availableQuantity > 0 && { label: 'Assign to employee', icon: 'arrow', onClick: () => navigate(`/assignments/new?item=${i._id}`) },
                                 canManage && { label: 'Add stock', icon: 'plus', onClick: () => setModal({ type: 'stock', item: i }) },
@@ -751,6 +756,7 @@ export default function Inventory() {
                                 canManage && (i.assignedQuantity > 0
                                   ? { label: `Mark Inactive (return ${i.assignedQuantity} first)`, icon: 'x', disabled: true, title: 'Still with employees — get it returned before making it Inactive' }
                                   : { label: 'Mark Inactive', icon: 'x', danger: true, onClick: () => setStatusFor([i], 'Inactive') }),
+                                isAdmin && { label: 'Delete (mark Inactive first)', icon: 'trash', disabled: true, danger: true },
                               ]
                         }
                       />

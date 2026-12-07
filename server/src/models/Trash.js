@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 // MongoDB removes each entry automatically when expiresAt passes (TTL index).
 const trashSchema = new mongoose.Schema(
   {
-    kind: { type: String, enum: ['Item', 'Department', 'Employee', 'User', 'Category'], required: true },
+    kind: { type: String, enum: ['Item', 'Department', 'Employee', 'User', 'Category', 'Repair', 'Subscription'], required: true },
     originalId: { type: mongoose.Schema.Types.ObjectId, required: true },
     name: { type: String, default: '' },
     data: { type: mongoose.Schema.Types.Mixed, required: true },

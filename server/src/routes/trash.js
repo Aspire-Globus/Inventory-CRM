@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import Repair from '../models/Repair.js';
+import Subscription from '../models/Subscription.js';
 import Trash from '../models/Trash.js';
 import Item from '../models/Item.js';
 import Department from '../models/Department.js';
@@ -11,7 +13,7 @@ import { requireAdmin } from '../middleware/auth.js';
 
 // Mounted behind requireAuth + requirePerm(...)
 const router = Router();
-const MODELS = { Item, Department, Employee, User, Category };
+const MODELS = { Item, Department, Employee, User, Category, Repair, Subscription };
 const DAY = 24 * 60 * 60 * 1000;
 
 router.get(
@@ -37,6 +39,8 @@ router.get(
 );
 
 function summarize(kind, d = {}) {
+  if (kind === 'Subscription') return [d.plan, d.currency, d.amount, d.cycle].filter(x => x != null).join(' · ');
+  if (kind === 'Repair') return [d.status, d.damageType, d.repair?.vendor].filter(Boolean).join(' · ');
   if (kind === 'Item') return [d.category, d.brand, d.model, `Total ${d.totalQuantity ?? 0}`].filter(Boolean).join(' · ');
   if (kind === 'Employee') return [d.employeeId, d.designation, d.location].filter(Boolean).join(' · ');
   if (kind === 'Department') return d.code || '';
@@ -50,6 +54,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const t = await Trash.findById(req.params.id);
     if (!t) throw new HttpError(404, 'Not found in Recycle Bin (it may have expired)');
+    if (['Item','Repair','Subscription'].includes(t.kind) && req.user.role !== 'Admin') throw new HttpError(403, 'Only administrators can restore this record');
+    if (t.kind === 'Repair' && !(await Item.exists({_id:t.data.item}))) throw new HttpError(409,'Restore the linked inventory item first');
     const Model = MODELS[t.kind];
     if (await Model.exists({ _id: t.originalId })) throw new HttpError(409, `${t.kind} already exists`);
 

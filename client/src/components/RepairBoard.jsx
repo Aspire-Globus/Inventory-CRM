@@ -50,7 +50,7 @@ const CardBox = ({ children, late, onOpen }) => (
 // Buttons inside a card must not open the details
 const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
 
-export default function RepairBoard({ search, reloadKey, canEdit, onAction }) {
+export default function RepairBoard({ search, reloadKey, canEdit, canDelete, onAction }) {
   const params = { search, withPhoto: 1 };
   const damaged = useAsync(() => api.repairs({ ...params, status: 'Damaged' }), [search, reloadKey]);
   const repair = useAsync(() => api.repairs({ search, status: 'In repair' }), [search, reloadKey]);
@@ -138,6 +138,7 @@ export default function RepairBoard({ search, reloadKey, canEdit, onAction }) {
                 {r.status === 'Repaired' ? '✓ Fixed · in stock' : r.status === 'Scrapped' ? '✕ Scrapped' : 'Lost'}
               </span>
             </div>
+            {canDelete && <button className={tw.btnSmDanger} onClick={stop(() => onAction({type:'delete',repair:r}))}><Icon name="trash" size={14}/> Delete</button>}
           </CardBox>
         ))}
         <button className="bg-transparent border-0 p-1 text-[13px] text-brand underline cursor-pointer" onClick={() => onAction({ type: 'list' })}>See all history</button>

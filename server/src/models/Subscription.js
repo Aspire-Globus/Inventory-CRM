@@ -1,0 +1,17 @@
+import mongoose from 'mongoose';
+const schema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true, maxlength: 200 },
+  plan: { type: String, trim: true, maxlength: 200, default: '' },
+  accountEmail: { type: String, trim: true, maxlength: 254, default: '' },
+  department: { type: String, trim: true, maxlength: 200, default: '' },
+  amount: { type: Number, required: true, min: 0 },
+  currency: { type: String, enum: ['INR','USD','EUR','GBP'], default: 'INR' },
+  cycle: { type: String, enum: ['Monthly','Quarterly','Yearly','Lifetime','Custom'], required: true },
+  seats: { type: Number, min: 1, validate: Number.isInteger, default: 1 },
+  purchaseDate: Date, renewalDate: Date,
+  status: { type: String, enum: ['Active','Cancelled','Expired'], default: 'Active' },
+  autoRenew: { type: Boolean, default: false },
+  url: { type: String, trim: true, maxlength: 1000, default: '', validate: v => !v || /^https?:\/\//i.test(v) },
+  notes: { type: String, maxlength: 4000, default: '' },
+}, { timestamps: true });
+export default mongoose.model('Subscription', schema);
