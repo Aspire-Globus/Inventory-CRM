@@ -42,7 +42,7 @@ export function detect({from='',subject='',text=''}){
   const content=(subject+'\n'+text).replace(/\s+/g,' ');
   if(!provider&&/\b(?:ChatGPT|OpenAI)\b/i.test(content)&&(/stripe\.com$/.test(domain)||/\b(?:invoice|receipt)\b/i.test(subject)))provider=providers[0];
   if(!/\b(invoice|receipt|payment|billing|renewal|renewed|subscription|membership|renew|charged|order|purchase|plan)\b/i.test(subject)&&!(provider?.[0]==='Hostinger'&&/\b(?:order summary|we got your payment)\b/i.test(content)))return null;
-  if(/\b(?:pre-order|preorder|pricing changes|at current pricing|take \d+% off|save \d+%|special offer|newsletter|webinar|introducing|save on|discount|take advantage|improve subscription retention)\b/i.test(subject)||/^(?:news|marketing)\./i.test(domain))return null;
+  if(/\b(?:holiday season game plan|wealth of tools|developer’s guide|developer's guide|pre-order|preorder|pricing changes|at current pricing|take \d+% off|save \d+%|special offer|newsletter|webinar|introducing|save on|discount|take advantage|improve subscription retention)\b/i.test(subject)||/^(?:news|marketing)\./i.test(domain))return null;
   if(!provider&&!/\b(subscription|membership|renewal|renewed|recurring)\b/i.test(content))return null;
   const price=content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due|invoice total)\s*[:\s]*\b(INR|USD|EUR|GBP)\s*([\d,]+(?:\.\d{1,2})?)/i)||content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due|invoice total)\s*[:\s]*(₹|\$|€|£)\s*([\d,]+(?:\.\d{1,2})?)/i);
   const currency=price?({'₹':'INR','$':'USD','€':'EUR','£':'GBP'}[price[1]]||price[1].toUpperCase()):undefined;
