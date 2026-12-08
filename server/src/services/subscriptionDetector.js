@@ -21,16 +21,30 @@ export function inferReceiptCycle(rows){
   }return undefined;
 }
 const providers=[['ChatGPT', ['openai.com','chatgpt.com']],['Claude',['anthropic.com','claude.ai']],['Canva',['canva.com']],['Adobe',['adobe.com']],['GitHub',['github.com']],['Hostinger',['hostinger.com']],['ACF PRO',['advancedcustomfields.com']],['Google Workspace',['google.com']],['Microsoft',['microsoft.com']],['Figma',['figma.com']],['Slack',['slack.com']],['Notion',['notion.so']],['Zoom',['zoom.us']],['Dropbox',['dropbox.com']],['Grammarly',['grammarly.com']],['GoDaddy',['godaddy.com']]];
+// Only recognize explicit product-plan names, not a generic mention of a tier.
+export function billingDetails(content,provider){
+  const text=content.replace(/\s+/g,' ');
+  const rules={ChatGPT:/\bChatGPT\s+(?:subscription\s*[:–-]?\s*)?(Plus|Pro|Go|Business|Team|Enterprise|Edu)\b/gi,Claude:/\bClaude\s+(?:subscription\s*[:–-]?\s*)?(Pro|Max(?:\s+(?:5x|20x))?|Team|Enterprise)\b/gi,'ACF PRO':/\b(?:ACF|Advanced Custom Fields)\s+PRO\s*[-–:]?\s*(Personal|Freelancer|Agency)\b/gi,Hostinger:/\b(Premium Web Hosting|Business Web Hosting|Cloud Startup|Cloud Professional|Cloud Enterprise|Single Web Hosting)\b/gi};
+  const matches=rules[provider]?[...text.matchAll(rules[provider])].map(m=>m[1].trim()):[];
+  const unique=[...new Map(matches.map(x=>[x.toLowerCase(),x])).values()];
+  const plan=unique.length===1?unique[0]:undefined;
+  const parse=raw=>{const d=new Date(raw.replace(/(\d)(st|nd|rd|th)\b/gi,'$1')+' UTC');return Number.isFinite(+d)?d.toISOString().slice(0,10):undefined;};
+  const rx=new RegExp('(?:billing|subscription|service|invoice)\\s+period\\s*[:–—-]?\\s*('+datePattern+')\\s*(?:to|through|[–—-])\\s*('+datePattern+')','gi');
+  const ranges=[...text.matchAll(rx)].map(m=>[parse(m[1]),parse(m[2])]).filter(([a,b])=>a&&b&&a<b);
+  const distinct=[...new Set(ranges.map(x=>x.join('|')))];
+  const [periodStart,periodEnd]=distinct.length===1?distinct[0].split('|'):[];
+  return {plan,periodStart,periodEnd};
+}
 export function detect({from='',subject='',text=''}){
   const domain=(from.match(/@([a-z0-9.-]+)(?:>|\s|$)/i)?.[1]||'').toLowerCase();
   let provider=providers.find(([,domains])=>domains.some(d=>domain===d||domain.endsWith('.'+d)));
   const content=(subject+'\n'+text).replace(/\s+/g,' ');
   if(!provider&&/\b(?:ChatGPT|OpenAI)\b/i.test(content)&&(/stripe\.com$/.test(domain)||/\b(?:invoice|receipt)\b/i.test(subject)))provider=providers[0];
   if(!/\b(invoice|receipt|payment|billing|renewal|renewed|subscription|membership|renew|charged|order|purchase|plan)\b/i.test(subject))return null;
-  if(/\b(?:take \d+% off|save \d+%|special offer|newsletter|webinar|introducing|save on|discount|take advantage|improve subscription retention)\b/i.test(subject)||/^(?:news|marketing)\./i.test(domain))return null;
+  if(/\b(?:pre-order|preorder|pricing changes|at current pricing|take \d+% off|save \d+%|special offer|newsletter|webinar|introducing|save on|discount|take advantage|improve subscription retention)\b/i.test(subject)||/^(?:news|marketing)\./i.test(domain))return null;
   if(!provider&&!/\b(subscription|membership|renewal|renewed|recurring)\b/i.test(content))return null;
   const price=content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due|invoice total)\s*[:\s]*\b(INR|USD|EUR|GBP)\s*([\d,]+(?:\.\d{1,2})?)/i)||content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due|invoice total)\s*[:\s]*(₹|\$|€|£)\s*([\d,]+(?:\.\d{1,2})?)/i);
   const currency=price?({'₹':'INR','$':'USD','€':'EUR','£':'GBP'}[price[1]]||price[1].toUpperCase()):undefined;
-  const renewalDate=explicitRenewalDate(content); const paid=/\b(?:receipt|payment successful|payment received|payment confirmation|renewal order.*complete)\b/i.test(subject)&&!/\b(?:failed|declined|refund|update.*payment|cancel)\b/i.test(subject);
-  return {renewalDate,renewalSource:renewalDate?'email':undefined,paidReceipt:paid,name:provider?.[0]||domain||'Unknown provider',subject:subject.slice(0,300),amount:price?Number(price[2].replace(/,/g,'')):undefined,currency,cycle:/\b(annual(?:ly)?|yearly|per year|every year|12 months|\/year)\b/i.test(content)?'Yearly':/\b(monthly|per month|every month|\/month)\b/i.test(content)?'Monthly':/\bquarterly\b/i.test(content)?'Quarterly':undefined};
+  const details=billingDetails(content,provider?.[0]); const renewalDate=explicitRenewalDate(content)||details.periodEnd; const paid=/\b(?:receipt|payment successful|payment received|payment confirmation|renewal order.*complete)\b/i.test(subject)&&!/\b(?:failed|declined|refund|update.*payment|cancel)\b/i.test(subject);
+  return {...details,renewalDate,renewalSource:renewalDate?'email':undefined,paidReceipt:paid,name:provider?.[0]||domain||'Unknown provider',subject:subject.slice(0,300),amount:price?Number(price[2].replace(/,/g,'')):undefined,currency,cycle:/\b(annual(?:ly)?|yearly|per year|every year|12 months|\/year)\b/i.test(content)?'Yearly':/\b(monthly|per month|every month|\/month)\b/i.test(content)?'Monthly':/\bquarterly\b/i.test(content)?'Quarterly':undefined};
 }
