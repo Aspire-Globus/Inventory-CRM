@@ -3,14 +3,14 @@ const monthPattern=months.map(m=>m.slice(0,3)+'(?:'+m.slice(3)+')?').join('|');
 const datePattern=String.raw`(?:\d{4}-\d{2}-\d{2}|(?:${monthPattern})\.?\s+\d{1,2}(?:st|nd|rd|th)?[,]?\s+\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+(?:${monthPattern})\.?[,]?\s+\d{4})`;
 export function explicitRenewalDate(content){
   const clean=content.replace(/\u00a0/g,' ').replace(/\s+/g,' ');
-  const label=String.raw`(?:next\s+(?:renewal|billing|payment|charge)(?:\s+date)?|(?:subscription\s+)?(?:renewal|expiration|expiry)\s+date|(?:will\s+)?(?:auto[- ]?)?renews?|(?:will\s+)?expire[sd]?|valid\s+(?:until|through)|(?:current\s+)?(?:billing|subscription)\s+period\s+ends?|next\s+(?:invoice|payment|charge|billing)\s+(?:is\s+)?(?:due|scheduled))`;
+  const label=String.raw`(?:next\s+(?:renewal|billing|payment|charge)(?:\s+date)?|(?:subscription\s+)?(?:renewal|expiration|expiry|end)\s+date|(?:will\s+)?(?:auto[- ]?)?renews?|(?:will\s+)?expire[sd]?|(?:valid|active|coverage|paid)\s+(?:until|through)|(?:current\s+)?(?:billing|subscription)\s+period\s+ends?|next\s+(?:invoice|payment|charge|billing)\s+(?:is\s+)?(?:due|scheduled))`;
   const rx=new RegExp(label+String.raw`\s*(?:(?:is|on|at|for|due)\s+|[:–—-]\s*){0,4}(`+datePattern+')','gi');
   const dates=new Set();for(const m of clean.matchAll(rx)){
     const raw=m[1].replace(/(\d)(st|nd|rd|th)\b/gi,'$1').replace(/\./g,'');
     const d=new Date(raw+' UTC');if(!Number.isFinite(+d))continue;
     if(/^\d{4}-/.test(raw)&&d.toISOString().slice(0,10)!==raw)continue;
     dates.add(d.toISOString().slice(0,10));
-  }return dates.size===1?[...dates][0]:undefined;
+  }if(!dates.size){const range=new RegExp(String.raw`(?:billing|subscription|service)\s+period\s*[:–—-]?\s*`+datePattern+String.raw`\s*(?:to|through|[–—-])\s*(`+datePattern+')','gi');for(const m of clean.matchAll(range)){const d=new Date(m[1].replace(/(\d)(st|nd|rd|th)\b/gi,'$1')+' UTC');if(Number.isFinite(+d))dates.add(d.toISOString().slice(0,10));}}return dates.size===1?[...dates][0]:undefined;
 }
 export function htmlToText(html){return html.replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&(?:nbsp|#160|#xA0);/gi,' ').replace(/&(?:amp|#38);/gi,'&').replace(/&(?:dollar|#36);/gi,'$').replace(/&#(\d+);/g,(m,n)=>Number(n)<=0x10ffff?String.fromCodePoint(Number(n)):m).replace(/&#x([a-f0-9]+);/gi,(m,n)=>parseInt(n,16)<=0x10ffff?String.fromCodePoint(parseInt(n,16)):m).replace(/\s+/g,' ').trim();}
 export function addMonths(value,n){const d=new Date(value);if(!Number.isFinite(+d))return undefined;const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.toISOString().slice(0,10);}
@@ -20,15 +20,16 @@ export function inferReceiptCycle(rows){
     if(last.slice(1).every((d,i)=>Math.abs(Date.parse(d)-Date.parse(addMonths(last[i],n)))<=2*86400000))return {cycle,renewalDate:addMonths(last[2],n),latest:last[2]};
   }return undefined;
 }
-const providers=[['ChatGPT', ['openai.com','chatgpt.com']],['Claude',['anthropic.com','claude.ai']],['Canva',['canva.com']],['Adobe',['adobe.com']],['GitHub',['github.com']],['Hostinger',['hostinger.com']],['Google Workspace',['google.com']],['Microsoft',['microsoft.com']],['Figma',['figma.com']],['Slack',['slack.com']],['Notion',['notion.so']],['Zoom',['zoom.us']],['Dropbox',['dropbox.com']],['Grammarly',['grammarly.com']],['GoDaddy',['godaddy.com']]];
+const providers=[['ChatGPT', ['openai.com','chatgpt.com']],['Claude',['anthropic.com','claude.ai']],['Canva',['canva.com']],['Adobe',['adobe.com']],['GitHub',['github.com']],['Hostinger',['hostinger.com']],['ACF PRO',['advancedcustomfields.com']],['Google Workspace',['google.com']],['Microsoft',['microsoft.com']],['Figma',['figma.com']],['Slack',['slack.com']],['Notion',['notion.so']],['Zoom',['zoom.us']],['Dropbox',['dropbox.com']],['Grammarly',['grammarly.com']],['GoDaddy',['godaddy.com']]];
 export function detect({from='',subject='',text=''}){
   const domain=(from.match(/@([a-z0-9.-]+)(?:>|\s|$)/i)?.[1]||'').toLowerCase();
-  const provider=providers.find(([,domains])=>domains.some(d=>domain===d||domain.endsWith('.'+d)));
+  let provider=providers.find(([,domains])=>domains.some(d=>domain===d||domain.endsWith('.'+d)));
   const content=(subject+'\n'+text).replace(/\s+/g,' ');
-  if(!/\b(invoice|receipt|payment|billing|renewal|renewed|subscription|membership)\b/i.test(subject))return null;
-  if(/\b(?:take \d+% off|save \d+%|special offer|newsletter|improve subscription retention)\b/i.test(subject)||/^(?:news|marketing)\./i.test(domain))return null;
+  if(!provider&&/\b(?:ChatGPT|OpenAI)\b/i.test(content)&&(/stripe\.com$/.test(domain)||/\b(?:invoice|receipt)\b/i.test(subject)))provider=providers[0];
+  if(!/\b(invoice|receipt|payment|billing|renewal|renewed|subscription|membership|renew|charged|order|purchase|plan)\b/i.test(subject))return null;
+  if(/\b(?:take \d+% off|save \d+%|special offer|newsletter|webinar|introducing|save on|discount|take advantage|improve subscription retention)\b/i.test(subject)||/^(?:news|marketing)\./i.test(domain))return null;
   if(!provider&&!/\b(subscription|membership|renewal|renewed|recurring)\b/i.test(content))return null;
-  const price=content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due)\s*[:\s]*\b(INR|USD|EUR|GBP)\s*([\d,]+(?:\.\d{1,2})?)/i)||content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due)\s*[:\s]*(₹|\$|€|£)\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const price=content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due|invoice total)\s*[:\s]*\b(INR|USD|EUR|GBP)\s*([\d,]+(?:\.\d{1,2})?)/i)||content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due|invoice total)\s*[:\s]*(₹|\$|€|£)\s*([\d,]+(?:\.\d{1,2})?)/i);
   const currency=price?({'₹':'INR','$':'USD','€':'EUR','£':'GBP'}[price[1]]||price[1].toUpperCase()):undefined;
   const renewalDate=explicitRenewalDate(content); const paid=/\b(?:receipt|payment successful|payment received|payment confirmation|renewal order.*complete)\b/i.test(subject)&&!/\b(?:failed|declined|refund|update.*payment|cancel)\b/i.test(subject);
   return {renewalDate,renewalSource:renewalDate?'email':undefined,paidReceipt:paid,name:provider?.[0]||domain||'Unknown provider',subject:subject.slice(0,300),amount:price?Number(price[2].replace(/,/g,'')):undefined,currency,cycle:/\b(annual(?:ly)?|yearly|per year|every year|12 months|\/year)\b/i.test(content)?'Yearly':/\b(monthly|per month|every month|\/month)\b/i.test(content)?'Monthly':/\bquarterly\b/i.test(content)?'Quarterly':undefined};
