@@ -12,7 +12,7 @@ export function matchesSubscription(row,f,dateField,emailField){
 }
 const dateRanges=[['','All dates'],['1','1 month'],['2','2 months'],['3','3 months'],['6','6 months'],['12','12 months'],['custom','Custom range']];
 const control={border:'1px solid #d5ddda',background:'#fff',borderRadius:8,minHeight:40,padding:'8px 12px',width:'100%',minWidth:0};
-const cycleValue=r=>String(r.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[r.cycle]||r.cycle||'missing');
+const cycleValue=r=>String(r.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[r.cycle]||r.cycle||'missing'); 
 const cycleLabel=v=>v==='missing'||v==='Unknown'?'Not detected':/^\d+$/.test(v)?`${v} ${v==='1'?'month':'months'}`:v;
 export default function SubscriptionFilters({rows,filters:f,onChange,emailField='email',dateLabel='Received date',saved=false}){
  const set=(k,v)=>onChange({...f,[k]:v});
