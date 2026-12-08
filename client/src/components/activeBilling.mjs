@@ -13,9 +13,10 @@ export function activeBillingRows(records) {
   }).sort((a,b)=>(Date.parse(b.receivedAt)||0)-(Date.parse(a.receivedAt)||0));
 }
 
-export const statusTabs=[['active','Active'],['expiring','Expiring soon'],['due','Due / overdue'],['review','Needs review'],['history','Paid history']];
+export const statusTabs=[['all','All'],['active','Active'],['expiring','Expiring soon'],['due','Due today'],['expired','Expired'],['history','Paid history']];
 export const indiaToday=()=>new Date(Date.now()+330*60000).toISOString().slice(0,10);
 export function renewalState(row,today=indiaToday(),saved=false){
+ if(saved && row.status==='Expired')return 'expired';
  if(saved && row.status!=='Active')return 'history';
  const raw=row.renewalDate||row.periodEnd;
  if(!raw && row.cycle==='Lifetime')return 'active';
@@ -23,7 +24,7 @@ export function renewalState(row,today=indiaToday(),saved=false){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return 'review';
  const days=Math.round((Date.parse(date+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);
  if(!Number.isFinite(days))return 'review';
- return days<=0?'due':days<=5?'expiring':'active';
+ return days<0?'expired':days===0?'due':days<=5?'expiring':'active';
 }
 export function latestPaidRows(records){
  const seen=new Set();return activeBillingRows(records).filter(r=>{
@@ -32,6 +33,6 @@ export function latestPaidRows(records){
  });
 }
 export function billingStatusRows(records,tab,today=indiaToday()){
- if(tab==='history')return activeBillingRows(records);
+ if(tab==='all'||tab==='history')return activeBillingRows(records);
  return latestPaidRows(records).filter(r=>renewalState(r,today)===tab);
 }
