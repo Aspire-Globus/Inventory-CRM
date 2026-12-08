@@ -1,3 +1,4 @@
+import {parseInvoice} from './invoiceParser.js';
 const months='January February March April May June July August September October November December'.split(' ');
 const monthPattern=months.map(m=>m.slice(0,3)+'(?:'+m.slice(3)+')?').join('|');
 const datePattern=String.raw`(?:\d{4}-\d{2}-\d{2}|(?:${monthPattern})\.?\s+\d{1,2}(?:st|nd|rd|th)?[,]?\s+\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+(?:${monthPattern})\.?[,]?\s+\d{4})`;
@@ -40,11 +41,12 @@ export function detect({from='',subject='',text=''}){
   let provider=providers.find(([,domains])=>domains.some(d=>domain===d||domain.endsWith('.'+d)));
   const content=(subject+'\n'+text).replace(/\s+/g,' ');
   if(!provider&&/\b(?:ChatGPT|OpenAI)\b/i.test(content)&&(/stripe\.com$/.test(domain)||/\b(?:invoice|receipt)\b/i.test(subject)))provider=providers[0];
-  if(!/\b(invoice|receipt|payment|billing|renewal|renewed|subscription|membership|renew|charged|order|purchase|plan)\b/i.test(subject))return null;
+  if(!/\b(invoice|receipt|payment|billing|renewal|renewed|subscription|membership|renew|charged|order|purchase|plan)\b/i.test(subject)&&!(provider?.[0]==='Hostinger'&&/\b(?:order summary|we got your payment)\b/i.test(content)))return null;
   if(/\b(?:pre-order|preorder|pricing changes|at current pricing|take \d+% off|save \d+%|special offer|newsletter|webinar|introducing|save on|discount|take advantage|improve subscription retention)\b/i.test(subject)||/^(?:news|marketing)\./i.test(domain))return null;
   if(!provider&&!/\b(subscription|membership|renewal|renewed|recurring)\b/i.test(content))return null;
   const price=content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due|invoice total)\s*[:\s]*\b(INR|USD|EUR|GBP)\s*([\d,]+(?:\.\d{1,2})?)/i)||content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due|invoice total)\s*[:\s]*(₹|\$|€|£)\s*([\d,]+(?:\.\d{1,2})?)/i);
   const currency=price?({'₹':'INR','$':'USD','€':'EUR','£':'GBP'}[price[1]]||price[1].toUpperCase()):undefined;
   const details=billingDetails(content,provider?.[0]); const renewalDate=explicitRenewalDate(content)||details.periodEnd; const paid=/\b(?:receipt|payment successful|payment received|payment confirmation|renewal order.*complete)\b/i.test(subject)&&!/\b(?:failed|declined|refund|update.*payment|cancel)\b/i.test(subject);
-  return {...details,renewalDate,renewalSource:renewalDate?'email':undefined,paidReceipt:paid,name:provider?.[0]||domain||'Unknown provider',subject:subject.slice(0,300),amount:price?Number(price[2].replace(/,/g,'')):undefined,currency,cycle:/\b(annual(?:ly)?|yearly|per year|every year|12 months|\/year)\b/i.test(content)?'Yearly':/\b(monthly|per month|every month|\/month)\b/i.test(content)?'Monthly':/\bquarterly\b/i.test(content)?'Quarterly':undefined};
+  const invoice=parseInvoice(content,provider?.[0]); const primary=invoice.lineItems?.find(x=>x.periodEnd)||invoice.lineItems?.[0];
+  return {...details,...invoice,renewalDate,renewalSource:renewalDate?'email':undefined,paidReceipt:paid,name:provider?.[0]||domain||'Unknown provider',subject:subject.slice(0,300),amount:price?Number(price[2].replace(/,/g,'')):undefined,currency,cycle:/\b(annual(?:ly)?|yearly|per year|every year|12 months|\/year)\b/i.test(content)?'Yearly':/\b(monthly|per month|every month|\/month)\b/i.test(content)?'Monthly':/\bquarterly\b/i.test(content)?'Quarterly':undefined,...(primary?{plan:primary.plan,periodStart:primary.periodStart,periodEnd:primary.periodEnd,renewalDate:primary.periodEnd,renewalSource:primary.periodEnd?'email':undefined,billingMonths:primary.billingMonths,amount:primary.amount,currency:primary.currency,cycle:({1:'Monthly',3:'Quarterly',12:'Yearly'})[primary.billingMonths]||'Custom'}:{})};
 }

@@ -7,6 +7,7 @@ const schema = new mongoose.Schema({
   amount: { type: Number, required: true, min: 0 },
   currency: { type: String, enum: ['INR','USD','EUR','GBP'], default: 'INR' },
   cycle: { type: String, enum: ['Monthly','Quarterly','Yearly','Lifetime','Custom'], required: true },
+  billingMonths: { type: Number, min: 1, max: 600, validate: v => v == null || Number.isInteger(v) },
   seats: { type: Number, min: 1, validate: Number.isInteger, default: 1 },
   purchaseDate: Date, renewalDate: Date,
   status: { type: String, enum: ['Active','Cancelled','Expired'], default: 'Active' },

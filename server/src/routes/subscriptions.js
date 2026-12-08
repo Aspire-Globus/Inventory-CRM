@@ -5,7 +5,7 @@ import { requireAdmin } from '../middleware/auth.js';
 import { safeTrash } from '../services/safeTrash.js';
 import { notify } from '../services/audit.js';
 const router = Router();
-const fields = ['name','plan','accountEmail','department','amount','currency','cycle','seats','purchaseDate','renewalDate','status','autoRenew','url','notes'];
+const fields = ['name','plan','accountEmail','department','amount','currency','cycle','billingMonths','seats','purchaseDate','renewalDate','status','autoRenew','url','notes'];
 function body(req) {
   const data = Object.fromEntries(fields.filter(k => Object.hasOwn(req.body || {}, k)).map(k => [k, req.body[k]]));
   for (const k of ['purchaseDate','renewalDate']) if (data[k] === '') data[k] = null;
