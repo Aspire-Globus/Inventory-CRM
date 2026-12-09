@@ -6,16 +6,13 @@ import { asyncHandler, pageParams, paged, pageArray } from '../utils/http.js';
 // Mounted behind requireAuth + requirePerm(...)
 const router = Router();
 
-// You are never notified about your own changes: only other users' actions are listed / counted.
-// (Changes made by "System" — no actor — are shown to everyone.)
-const notMine = (me) => ({ 'actor.id': { $ne: me } });
-
+// Users with notification permission receive their own changes as well.
 router.get(
   '/',
   asyncHandler(async (req, res) => {
     const me = req.user._id;
     const { unread, entity, limit = 100 } = req.query;
-    const filter = notMine(me);
+    const filter = {};
     // ?hideCleared=1 (the bell): leave out what this user cleared with "Clear all"
     if (req.query.hideCleared === '1') {
       const u = await User.findById(me).select('notificationsClearedAt').lean();
@@ -37,14 +34,14 @@ router.get(
 router.get(
   '/unread-count',
   asyncHandler(async (req, res) => {
-    res.json({ count: await Notification.countDocuments({ ...notMine(req.user._id), readBy: { $ne: req.user._id } }) });
+    res.json({ count: await Notification.countDocuments({ readBy: { $ne: req.user._id } }) });
   })
 );
 
 router.post(
   '/read-all',
   asyncHandler(async (req, res) => {
-    await Notification.updateMany({ ...notMine(req.user._id), readBy: { $ne: req.user._id } }, { $addToSet: { readBy: req.user._id } });
+    await Notification.updateMany({ readBy: { $ne: req.user._id } }, { $addToSet: { readBy: req.user._id } });
     res.json({ ok: true });
   })
 );
@@ -57,7 +54,7 @@ router.post(
     const now = new Date();
     await Promise.all([
       User.updateOne({ _id: req.user._id }, { $set: { notificationsClearedAt: now } }),
-      Notification.updateMany({ ...notMine(req.user._id), readBy: { $ne: req.user._id } }, { $addToSet: { readBy: req.user._id } }),
+      Notification.updateMany({ readBy: { $ne: req.user._id } }, { $addToSet: { readBy: req.user._id } }),
     ]);
     res.json({ ok: true, clearedAt: now });
   })

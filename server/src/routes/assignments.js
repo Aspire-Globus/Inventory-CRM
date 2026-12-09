@@ -14,7 +14,7 @@ import { normalizeSerial, ensureSerialAvailable, serialConflict } from '../servi
 import { fmtDay } from '../utils/http.js';
 
 const router = Router();
-const withPrice = rows => rows.map(row => { const a = row.toJSON(); return { ...a, item: a.item?._id ?? null, unitPrice: a.item?.unitPrice ?? null }; });
+const withPrice = rows => rows.map(row => { const a = row.toJSON(); const item = a.item ?? a.archivedItem; return { ...a, item: item?._id ?? null, unitPrice: item?.unitPrice ?? null }; });
 
 // Filters shared by the list and the summary
 // status: Active (still with the employee) | Assigned | Partially Returned | Returned

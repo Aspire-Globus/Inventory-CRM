@@ -34,6 +34,7 @@ const assignmentSchema = new mongoose.Schema(
   {
     item: { type: mongoose.Schema.Types.ObjectId, ref: 'Item', required: true },
     employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true },
+    archivedItem: { type: mongoose.Schema.Types.Mixed, default: undefined }, // retained configuration if inventory item is deleted
     // Snapshots so history stays accurate even if names/departments change later
     itemName: { type: String, required: true },
     category: { type: String, required: true },

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import Repair from '../models/Repair.js';
+import Repair, { OPEN_REPAIR } from '../models/Repair.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { safeTrash } from '../services/safeTrash.js';
 import Item, { IS_LOW_EXPR } from '../models/Item.js';
@@ -433,7 +433,7 @@ async function mustBeActive(id) {
   return item;
 }
 
-// Activate / deactivate. Inventory items are never deleted — an Inactive item keeps its history
+// Activate / deactivate. Inactive items keep their history and can be archived by an administrator
 // but can't be assigned to anyone until it is made Active again.
 router.patch(
   '/:id/status',
@@ -460,12 +460,18 @@ router.patch(
 
 router.delete('/:id', requireAdmin, asyncHandler(async (req,res) => {
   await safeTrash(req, Item, 'Item', async (item, session) => {
-    if (item.status !== 'Inactive' || item.assignedQuantity > 0 || (item.outOfServiceQuantity || 0) > 0)
-      throw new HttpError(409,'Only inactive items with no assigned or damaged stock can be deleted');
-    if (await Assignment.exists({item:item._id}).session(session) || await Repair.exists({item:item._id}).session(session) || await Activity.exists({item:item._id}).session(session))
-      throw new HttpError(409,'This item has history. Keep it inactive instead.');
-    if (await (await import('../models/Trash.js')).default.exists({kind:'Repair','data.item':item._id}).session(session))
-      throw new HttpError(409,'This item has archived repair history.');
+    if (item.status !== 'Inactive')
+      throw new HttpError(409, 'Mark this item Inactive before deleting it.');
+    if (item.assignedQuantity > 0 || await Assignment.exists({item:item._id, $or:[{status:{$nin:CLOSED}}, {$expr:{$gt:['$quantity',{$ifNull:['$returnedQuantity',0]}]}}]}).session(session))
+      throw new HttpError(409, 'This item is still assigned to employees. Return all units first.');
+    if ((item.outOfServiceQuantity || 0) > 0 || await Repair.exists({item:item._id,status:{$in:OPEN_REPAIR}}).session(session))
+      throw new HttpError(409, 'This item has damaged stock or an open repair. Complete the repair workflow first.');
+    // Keep the configuration and price for closed assignments even after the bin expires.
+    // Stock activity, returned assignments and completed repairs are retained unchanged.
+    const snapshot = { _id: item._id, name: item.name, category: item.category,
+      subCategory: item.subCategory, brand: item.brand, model: item.model,
+      specs: item.toObject({flattenMaps:true}).specs, status:'Inactive', unitPrice:item.unitPrice };
+    await Assignment.updateMany({item:item._id}, {$set:{archivedItem:snapshot}}, {session});
   });
   res.json({ok:true});
 }));

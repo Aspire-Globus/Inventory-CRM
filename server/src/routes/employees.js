@@ -93,7 +93,7 @@ router.get(
         .sort({ issueDate: -1, createdAt: -1 }),
       Activity.find({ employee: employee._id }).sort({ date: -1, createdAt: -1 }),
     ]);
-    res.json({ employee, assignments, history });
+    res.json({ employee, assignments: assignments.map(row => { const a = row.toJSON(); return { ...a, item: a.item ?? a.archivedItem ?? null }; }), history });
   })
 );
 
