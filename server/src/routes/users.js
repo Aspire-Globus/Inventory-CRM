@@ -8,7 +8,7 @@ const USER_FIELDS = [
   ['permissions', 'Permissions', (v) => (v?.length ? v.join(', ') : 'None')],
 ];
 
-const cleanPerms = (p) => (Array.isArray(p) ? [...new Set(p.filter((x) => ALL_PERMISSIONS.includes(x)))] : undefined);
+const cleanPerms = (p) => (Array.isArray(p) ? [...new Set(p.filter((x) => ALL_PERMISSIONS.includes(x) && x !== 'subscriptions'))] : undefined);
 
 // Only an Administrator can create Administrators or change an Administrator's account
 const guardAdminChanges = (req, { targetRole, newRole }) => {
@@ -20,7 +20,7 @@ const guardAdminChanges = (req, { targetRole, newRole }) => {
 // Mounted behind requireAuth + requirePerm('users')
 const router = Router();
 
-router.get('/permissions', (req, res) => res.json(PERMISSIONS));
+router.get('/permissions', (req, res) => { const { subscriptions, ...staffPermissions } = PERMISSIONS; res.json(staffPermissions); });
 
 router.get(
   '/',

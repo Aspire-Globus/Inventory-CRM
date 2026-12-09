@@ -601,6 +601,22 @@ export default function Inventory() {
   const sel = useSelection(sorted);
   const pg = usePagination(sorted);
 
+  const handleCategoryClick = (name) => {
+    setCategory(name);
+    setSearch('');
+    setStatus('All');
+    setOpenId(null);
+    sel.clear();
+    pg.setPage(1);
+    const next = new URLSearchParams();
+    next.set('category', name);
+    next.set('status', 'All');
+    next.set('search', '');
+    setUrlParams(next);
+    requestAnimationFrame(() => document.getElementById('inventory-items')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+
   // Inventory is never deleted: items are marked Inactive (kept with full history) and can be re-activated
   const setStatusFor = async (rows, to) => {
     if (!rows.length) return toast(`Selected items are already ${to}`, 'error');
@@ -654,9 +670,9 @@ export default function Inventory() {
         </div>}
       </div>
 
-      <CategoryCards data={summary} />
+      <CategoryCards data={summary} onCategoryClick={handleCategoryClick} />
 
-      <section className={tw.card}>
+      <section id="inventory-items" className={`${tw.card} scroll-mt-24`}>
         <div className={tw.cardHead}>
           <h2>Inventory Items</h2>
           <div className={tw.filters}>

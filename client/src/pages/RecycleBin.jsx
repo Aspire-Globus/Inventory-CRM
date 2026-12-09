@@ -63,7 +63,7 @@ export default function RecycleBin() {
         <div className={tw.cardHead}>
           <div className={tw.seg}>
             <button className={!kind ? 'active' : ''} onClick={() => setKind('')}>All</button>
-            {KINDS.map((k) => (
+            {KINDS.filter(k => isAdmin || k !== 'Subscription').map((k) => (
               <button key={k} className={kind === k ? 'active' : ''} onClick={() => setKind(k)}>{PLURAL[k] || `${k}s`}</button>
             ))}
           </div>

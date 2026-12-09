@@ -11,18 +11,18 @@ import { useAuth } from '../auth.jsx';
 const categoryPriority = (name) => {
   const key = String(name || '').trim().toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
   const groups = [
-    ['system', 'systems'],
-    ['monitor', 'monitors'],
+    ['system', 'systems', 'desktop system', 'desktop systems'],
+    ['monitor', 'monitors', 'display monitor', 'display monitors'],
     ['keyboard', 'keyboards'],
     ['mouse', 'mice'],
-    ['cable', 'cables', 'wire cable', 'wire cables', 'wired cable', 'wired cables'],
+    ['cable', 'cables', 'wire cable', 'wire cables', 'wired cable', 'wired cables', 'monitor cable', 'monitor cables'],
   ];
   const rank = groups.findIndex((group) => group.includes(key));
   return rank === -1 ? groups.length : rank;
 };
 
 // Stock per category: Total, In use (with employees) and Available (on the shelf)
-export function CategoryCards({ data }) {
+export function CategoryCards({ data, onCategoryClick }) {
   const cats = useCategories();
   if (!data?.length) return null;
   return (
@@ -33,12 +33,21 @@ export function CategoryCards({ data }) {
         // Low = at least one item in this category is at / below its own alert level
         const low = c.lowItems != null ? c.lowItems > 0 : c.available <= 5;
         return (
-          <div key={c.category} className={`${tw.card} relative p-5 pl-6 overflow-hidden`}>
+          <Link key={c.category}
+            to={`/inventory?category=${encodeURIComponent(c.category)}&status=All&search=`}
+            onClick={(event) => {
+              if (onCategoryClick && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+                event.preventDefault();
+                onCategoryClick(c.category);
+              }
+            }}
+            aria-label={`View all ${c.category} inventory items`}
+            className={`${tw.card} relative block p-5 pl-6 overflow-hidden !text-ink !no-underline cursor-pointer transition-shadow hover:shadow-md hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand`}>
             <span className={`absolute inset-y-0 left-0 w-1.5 ${low ? 'bg-warn' : 'bg-brand'}`} />
             <div className="flex items-center gap-2 text-ink">
               <Icon name={cats?.icon(c.category) || c.category} size={18} className="text-brand" />
               <span className="flex-1 text-[14px] font-semibold truncate">{c.category === 'System' ? 'Systems' : c.category}</span>
-              {low && <span className="ml-auto px-2 py-0.5 rounded-md bg-warn-soft text-warn text-[11px] font-semibold whitespace-nowrap">{c.lowItems > 1 ? `${c.lowItems} low` : 'Low stock'}</span>}
+              {low && <span className="ml-auto px-2 py-0.5 rounded-md bg-warn-soft text-warn text-[11px] font-semibold whitespace-nowrap">Low Stock</span>}
             </div>
             <div className="mt-4 grid grid-cols-3 gap-2 text-center">
               <div>
@@ -61,7 +70,7 @@ export function CategoryCards({ data }) {
               <span>{inUse > 0 && usedPct === 0 ? '<1' : usedPct}% in use</span>
               {c.repair > 0 && <span className="text-warn font-semibold">{c.repair} damaged / in repair</span>}
             </p>
-          </div>
+          </Link>
         );
       })}
     </div>

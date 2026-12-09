@@ -38,7 +38,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="employees/:id" element={<EmployeeDetail />} />
             <Route path="assignments" element={<Assignments />} />
             <Route path="assignments/new" element={<RequireAuth perm="assignments"><AssignPage /></RequireAuth>} />
-            <Route path="subscriptions" element={<RequireAuth perm="subscriptions"><Subscriptions /></RequireAuth>} />
+            <Route path="subscriptions" element={<RequireAuth adminOnly><Subscriptions /></RequireAuth>} />
             <Route path="repairs" element={<Repairs />} />
             <Route path="departments" element={<Departments />} />
             <Route path="reports" element={<Reports />} />

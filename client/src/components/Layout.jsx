@@ -30,7 +30,7 @@ const NAV = [
   { to: '/inventory', label: 'Inventory', icon: 'box' },
   { to: '/assignments', label: 'Assignments', icon: 'clipboard' },
   { to: '/repairs', label: 'Repairs', icon: 'wrench', badge: 'repairs' },
-  { to: '/subscriptions', label: 'Subscriptions', icon: 'clipboard', perm: 'subscriptions' },
+  { to: '/subscriptions', label: 'Subscriptions', icon: 'clipboard', adminOnly: true },
   { to: '/departments', label: 'Departments', icon: 'building' },
   { to: '/reports', label: 'Reports', icon: 'report' },
   { to: '/users', label: 'Users', icon: 'users', perm: 'users' },
@@ -167,7 +167,7 @@ function UserMenu() {
 export default function Layout() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
-  const { can, logout } = useAuth();
+  const { can, logout, isAdmin } = useAuth();
   const { pathname } = useLocation();
   // Badge on "Repairs": items still Damaged or In repair.
   // Refreshed on page change, right after anything is saved, and every minute (other users' changes).
@@ -194,7 +194,7 @@ export default function Layout() {
       >
         <BrandMark className="px-5 pt-6 pb-7" />
         <nav className="flex flex-col gap-0.5 px-3">
-          {NAV.filter((n) => !n.perm || can(n.perm)).map((n) => (
+          {NAV.filter((n) => (!n.adminOnly || isAdmin) && (!n.perm || can(n.perm))).map((n) => (
             <NavLink
               key={n.to}
               to={n.to}

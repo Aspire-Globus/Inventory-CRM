@@ -5,6 +5,10 @@ import { asyncHandler, pageParams, paged, pageArray } from '../utils/http.js';
 
 // Mounted behind requireAuth + requirePerm(...)
 const router = Router();
+// Subscription activity is confidential to administrators.
+const visibility = (req) => req.user.role === 'Admin' ? {} : {
+  $nor: [{ entity: 'Subscription' }, { action: 'subscription_renewal' }, { 'meta.link': '/subscriptions' }],
+};
 
 // Users with notification permission receive their own changes as well.
 router.get(
@@ -12,7 +16,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const me = req.user._id;
     const { unread, entity, limit = 100 } = req.query;
-    const filter = {};
+    const filter = visibility(req);
     // ?hideCleared=1 (the bell): leave out what this user cleared with "Clear all"
     if (req.query.hideCleared === '1') {
       const u = await User.findById(me).select('notificationsClearedAt').lean();
@@ -34,14 +38,14 @@ router.get(
 router.get(
   '/unread-count',
   asyncHandler(async (req, res) => {
-    res.json({ count: await Notification.countDocuments({ readBy: { $ne: req.user._id } }) });
+    res.json({ count: await Notification.countDocuments({ ...visibility(req), readBy: { $ne: req.user._id } }) });
   })
 );
 
 router.post(
   '/read-all',
   asyncHandler(async (req, res) => {
-    await Notification.updateMany({ readBy: { $ne: req.user._id } }, { $addToSet: { readBy: req.user._id } });
+    await Notification.updateMany({ ...visibility(req), readBy: { $ne: req.user._id } }, { $addToSet: { readBy: req.user._id } });
     res.json({ ok: true });
   })
 );
@@ -54,7 +58,7 @@ router.post(
     const now = new Date();
     await Promise.all([
       User.updateOne({ _id: req.user._id }, { $set: { notificationsClearedAt: now } }),
-      Notification.updateMany({ readBy: { $ne: req.user._id } }, { $addToSet: { readBy: req.user._id } }),
+      Notification.updateMany({ ...visibility(req), readBy: { $ne: req.user._id } }, { $addToSet: { readBy: req.user._id } }),
     ]);
     res.json({ ok: true, clearedAt: now });
   })
@@ -63,7 +67,7 @@ router.post(
 router.post(
   '/:id/read',
   asyncHandler(async (req, res) => {
-    await Notification.updateOne({ _id: req.params.id }, { $addToSet: { readBy: req.user._id } });
+    await Notification.updateOne({ ...visibility(req), _id: req.params.id }, { $addToSet: { readBy: req.user._id } });
     res.json({ ok: true });
   })
 );

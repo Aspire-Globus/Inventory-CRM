@@ -47,14 +47,14 @@ userSchema.methods.checkPassword = function (plain) {
 };
 
 userSchema.methods.can = function (perm) {
-  return this.role === 'Admin' || (this.permissions || []).includes(perm);
+  return this.role === 'Admin' || (perm !== 'subscriptions' && (this.permissions || []).includes(perm));
 };
 
 userSchema.methods.toJSON = function () {
   const o = this.toObject();
   delete o.password;
   // What the app should actually allow (Admin = everything)
-  o.effectivePermissions = this.role === 'Admin' ? ALL_PERMISSIONS : (this.permissions || []);
+  o.effectivePermissions = this.role === 'Admin' ? ALL_PERMISSIONS : (this.permissions || []).filter(p => p !== 'subscriptions');
   return o;
 };
 

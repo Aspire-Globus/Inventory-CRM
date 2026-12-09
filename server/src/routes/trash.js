@@ -20,6 +20,7 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const filter = req.query.kind ? { kind: req.query.kind } : {};
+    if (req.user.role !== 'Admin') filter.$nor = [{ kind: 'Subscription' }];
     const p = pageParams(req.query);
     const query = Trash.find(filter).sort({ createdAt: -1 });
     const [list, total] = await Promise.all([

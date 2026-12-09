@@ -65,7 +65,7 @@ export function AuthProvider({ children }) {
 
   // Permissions come from the server (Administrators have all of them).
   const isAdmin = user?.role === 'Admin';
-  const can = (perm) => Boolean(user) && (isAdmin || (user.effectivePermissions || user.permissions || []).includes(perm));
+  const can = (perm) => Boolean(user) && (isAdmin || (perm !== 'subscriptions' && (user.effectivePermissions || user.permissions || []).includes(perm)));
   const value = { user, setUser, ready, login, logout, isAdmin, can };
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
