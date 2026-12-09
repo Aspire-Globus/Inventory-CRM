@@ -20,7 +20,7 @@ export async function notify(req, { action, entity, entityId, entityName = '', m
       changes,
       meta,
       actor: actorOf(req),
-      readBy: req?.user ? [req.user._id] : [], // your own actions are already "read"
+      readBy: [], // New notifications are unread for everyone, including the actor.
     });
   } catch (err) {
     console.error('Notification failed:', err.message);

@@ -38,7 +38,7 @@ const NAV = [
   { to: '/recycle-bin', label: 'Recycle Bin', icon: 'trash', perm: 'recycleBin' },
 ];
 
-// Bell with unread count + latest changes (admins only). Polls every 30 s.
+// Bell with unread count + latest changes (admins only). Refreshes after mutations and polls every 15 s.
 function NotificationBell() {
   const navigate = useNavigate();
 
@@ -50,16 +50,32 @@ function NotificationBell() {
   const refresh = () => api.unreadCount().then((r) => setCount(r.count)).catch(() => {});
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, 30000);
+    const t = setInterval(refresh, 15000);
     window.addEventListener('notifications:changed', refresh);
-    return () => { clearInterval(t); window.removeEventListener('notifications:changed', refresh); };
+    window.addEventListener('data:changed', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('notifications:changed', refresh);
+      window.removeEventListener('data:changed', refresh);
+      window.removeEventListener('focus', refresh);
+    };
   }, []);
   useEffect(() => {
     if (!open) return;
-    api.notifications({ limit: 8, hideCleared: 1 }).then(setLatest).catch(() => {});
+    const refreshLatest = () => api.notifications({ limit: 8, hideCleared: 1 }).then(setLatest).catch(() => {});
+    refreshLatest();
+    const timer = setInterval(refreshLatest, 15000);
+    window.addEventListener('data:changed', refreshLatest);
+    window.addEventListener('notifications:changed', refreshLatest);
     const close = (e) => !ref.current?.contains(e.target) && setOpen(false);
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('data:changed', refreshLatest);
+      window.removeEventListener('notifications:changed', refreshLatest);
+      document.removeEventListener('mousedown', close);
+    };
   }, [open]);
 
   const readAll = async () => {
@@ -141,7 +157,12 @@ function UserMenu() {
     if (!open) return;
     const close = (e) => !ref.current?.contains(e.target) && setOpen(false);
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('data:changed', refreshLatest);
+      window.removeEventListener('notifications:changed', refreshLatest);
+      document.removeEventListener('mousedown', close);
+    };
   }, [open]);
 
   return (
