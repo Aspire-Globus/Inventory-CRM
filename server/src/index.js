@@ -59,7 +59,7 @@ app.use(
 );
 app.use(compression()); // gzip every answer: JSON lists get 5–10× smaller, so they arrive faster
 app.use(express.json({ limit: '5mb' })); // allows small item images as data URLs
-app.use(morgan('dev', { skip: req => req.path === '/api/subscriptions/gmail/callback' }));
+app.use(morgan('dev', { skip: req => /^\/api\/subscriptions\/gmail\/callback\/?$/i.test(req.path) }));
 
 // Uploaded pictures (item images): /uploads/items/<file>
 app.use('/uploads', express.static(UPLOAD_ROOT, { maxAge: '30d', immutable: true }));
@@ -170,8 +170,12 @@ mongoose
     await ensureAdmin();
     await ensureCategories();
     await syncAssignments();
-    startGmailSync();
-    startSubscriptionReminders();
+    if (process.env.GMAIL_CRON_MODE === '0') {
+      startGmailSync();
+      startSubscriptionReminders();
+    } else {
+      console.log('[scheduler] Gmail and renewal jobs use scripts/cron.js');
+    }
     startCrmSync(); // employees & departments from the CRM (when CRM_BASE_URL + SERVICE_API_KEY are set)
     await migrateInlinePictures().catch((err) => console.warn('Picture clean-up skipped:', err.message));
     await syncAllItemCopies().catch((err) => console.warn('Item name sync skipped:', err.message)); // old edits -> current names
