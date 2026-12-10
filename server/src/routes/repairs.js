@@ -97,12 +97,13 @@ router.get(
 const vendorKey = (name) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 async function vendorOptions() {
   const [saved, current, attempts] = await Promise.all([
-    RepairVendor.find().select('name').lean(),
+    RepairVendor.find().lean(),
     Repair.distinct('repair.vendor'),
     Repair.distinct('attempts.vendor'),
   ]);
   const map = new Map();
-  for (const name of [...saved.map((v) => v.name), ...current, ...attempts]) {
+  for (const v of saved) map.set(vendorKey(v.name), v);
+  for (const name of [...current, ...attempts]) {
     if (typeof name !== 'string' || !name.trim()) continue;
     const key = vendorKey(name);
     if (!map.has(key)) map.set(key, { name: name.trim() });
@@ -110,25 +111,71 @@ async function vendorOptions() {
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 router.get('/vendors', asyncHandler(async (req, res) => {
-  res.json(await vendorOptions());
+  res.json((await vendorOptions()).filter(v => v.active !== false).map(v => ({ name: v.name })));
+}));
+const vendorFields = { contactPerson: 200, phone: 80, email: 254, address: 1000, notes: 2000 };
+function vendorDetails(body) {
+  const fields = {};
+  for (const [key, max] of Object.entries(vendorFields)) {
+    if (body[key] === undefined) continue;
+    if (typeof body[key] !== 'string' || body[key].trim().length > max) throw new HttpError(400, `Invalid ${key}`);
+    fields[key] = body[key].trim();
+  }
+  if (fields.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)) throw new HttpError(400, 'Invalid email address');
+  if (body.active !== undefined) {
+    if (typeof body.active !== 'boolean') throw new HttpError(400, 'Invalid vendor status');
+    fields.active = body.active;
+  }
+  return fields;
+}
+router.get('/vendor-directory', asyncHandler(async (req, res) => {
+  const [vendors, repairs] = await Promise.all([
+    vendorOptions(), Repair.find({ $or: [{ 'repair.vendor': { $exists: true, $ne: '' } }, { 'attempts.vendor': { $exists: true } }] })
+      .select('itemName category quantity assignment employeeName employeeCode departmentName damageType description status repair attempts result reportedAt').lean(),
+  ]);
+  const groups = new Map(vendors.map(v => [vendorKey(v.name), { ...v, active: v.active !== false, records: [] }]));
+  const assignmentIds = [...new Set(repairs.map(r => r.assignment).filter(Boolean).map(String))];
+  const assignments = await Assignment.find({ _id: { $in: assignmentIds } }).select('serialNumber serialNumbers').lean();
+  const serials = new Map(assignments.map(a => [String(a._id), a.serialNumber || a.serialNumbers?.join(', ') || '']));
+  for (const r of repairs) {
+    const push = (v, visit, status, cost, suffix) => {
+      if (typeof v !== 'string' || !v.trim()) return;
+      const group = groups.get(vendorKey(v));
+      if (!group) return;
+      group.records.push({ id: `${r._id}:${suffix}`, repairId: r._id, itemName: r.itemName, category: r.category,
+        quantity: r.quantity, serialNumber: serials.get(String(r.assignment)) || '', employeeName: r.employeeName,
+        departmentName: r.departmentName, damageType: r.damageType, description: r.description,
+        sentAt: visit.sentAt, expectedAt: visit.expectedAt, estimatedCost: visit.estimatedCost, cost, status });
+    };
+    (r.attempts || []).forEach((a, i) => push(a.vendor, a, 'Not repaired', a.cost, i));
+    if (r.repair?.vendor) push(r.repair.vendor, r.repair, r.status, r.result?.finalCost, 'current');
+  }
+  res.json([...groups.values()].map(v => ({ ...v, records: v.records.sort((a,b) => new Date(b.sentAt || 0) - new Date(a.sentAt || 0)) })));
 }));
 router.post('/vendors', asyncHandler(async (req, res) => {
   const name = typeof req.body?.name === 'string' ? req.body.name.trim().replace(/\s+/g, ' ') : '';
   if (!name || name.length > 200) throw new HttpError(400, 'Vendor name must contain 1–200 characters');
   const normalizedName = vendorKey(name);
-  const existing = (await vendorOptions()).find((v) => vendorKey(v.name) === normalizedName);
-  if (existing) return res.json(existing);
-  let vendor;
+  const fields = vendorDetails(req.body);
+  const existing = (await vendorOptions()).find(v => vendorKey(v.name) === normalizedName);
+  // Keep the existing inline dropdown's idempotent create behavior. Directory edits are explicit.
+  if (existing?._id && !req.body.directory) return res.json({ name: existing.name });
+  if (existing?._id && req.body.directory) throw new HttpError(409, 'Vendor already exists; use Edit');
   try {
-    vendor = await RepairVendor.findOneAndUpdate({ normalizedName }, {
-      $setOnInsert: { name, normalizedName },
+    const vendor = await RepairVendor.findOneAndUpdate({ normalizedName }, {
+      $setOnInsert: { name: existing?.name || name, normalizedName, ...fields },
     }, { upsert: true, new: true, runValidators: true });
+    res.status(201).json(vendor);
   } catch (err) {
     if (err.code !== 11000) throw err;
-    vendor = await RepairVendor.findOne({ normalizedName });
-    if (!vendor) throw err;
+    throw new HttpError(409, 'Vendor already exists');
   }
-  res.status(201).json({ name: vendor.name });
+}));
+router.patch('/vendors/:id', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid vendor ID');
+  const vendor = await RepairVendor.findByIdAndUpdate(req.params.id, { $set: vendorDetails(req.body || {}) }, { new: true, runValidators: true });
+  if (!vendor) throw new HttpError(404, 'Vendor not found');
+  res.json(vendor);
 }));
 
 // GET /api/repairs?status=Damaged|In repair|Repaired|Scrapped&department=<id>&search=&page=&limit=
@@ -198,6 +245,10 @@ router.post(
 router.post(
   '/:id/send',
   asyncHandler(async (req, res) => {
+    const vendorName = typeof req.body?.vendor === 'string' ? req.body.vendor : '';
+    if (vendorName.trim() && await RepairVendor.exists({ normalizedName: vendorKey(vendorName), active: false })) {
+      throw new HttpError(400, 'This vendor is inactive. Select an active vendor.');
+    }
     const r = await sendToRepair(req.params.id, req.body);
     await notify(req, {
       action: 'sent_to_repair', entity: 'Repair', entityId: r._id, entityName: r.itemName,

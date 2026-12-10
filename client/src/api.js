@@ -119,6 +119,8 @@ export const api = {
   repair: (id) => request(`/repairs/${id}`),
   repairSummary: () => request('/repairs/summary'),
   repairOptions: () => request('/repairs/options'),
+  repairVendorDirectory: () => request('/repairs/vendor-directory'),
+  updateRepairVendor: (id, body) => request(`/repairs/vendors/${id}`, { method: 'PATCH', body }),
   repairVendors: () => request('/repairs/vendors'),
   createRepairVendor: (body) => request('/repairs/vendors', { method: 'POST', body }),
 

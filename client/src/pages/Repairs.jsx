@@ -8,6 +8,7 @@ import { Empty, Modal, StatusBadge, useAsync } from '../components/ui.jsx';
 import { RepairDetails, RepairResultForm, ReportDamageForm, SendRepairForm, money } from '../components/RepairForms.jsx';
 import { tw } from '../components/tw.js';
 import RepairBoard from '../components/RepairBoard.jsx';
+import RepairVendors from '../components/RepairVendors.jsx';
 import { TableSkeleton } from '../components/Skeleton.jsx';
 import SearchSelect from '../components/SearchSelect.jsx';
 import { useUrlParam } from '../components/useUrlParam.js';
@@ -92,13 +93,14 @@ export default function Repairs() {
           <div className={tw.seg}>
             <button className={view === 'board' ? 'active' : ''} onClick={() => setView('board')}>Board</button>
             <button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')}>History</button>
+            <button className={view === 'vendors' ? 'active' : ''} onClick={() => setView('vendors')}>Vendors</button>
           </div>
           {view === 'list' && <button className={tw.btn} onClick={exportCsv} disabled={!sorted.length}><Icon name="download" size={16} /> Export</button>}
           {canEdit && <button className={tw.btnPrimary} onClick={() => setDialog({ type: 'report' })}><Icon name="plus" size={18} /> Mark damaged / lost</button>}
         </div>
       </div>
 
-      {view === 'board' ? (
+      {view === 'vendors' ? <RepairVendors canEdit={canEdit} reloadKey={reloadKey} onView={(id) => api.repair(id).then(repair => setDialog({type:'view', repair})).catch(() => setDialog({type:'view', repair:{_id:id,itemName:'Repair'}}))} /> : view === 'board' ? (
         <>
           <div className={`${tw.search} max-w-[320px]`}>
             <Icon name="search" size={16} />
