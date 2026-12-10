@@ -42,7 +42,7 @@ export const api = {
   gmailConnect: () => request('/subscriptions/gmail/connect',{method:'POST'}),
   gmailAccounts: () => request('/subscriptions/gmail/accounts'),
   gmailDetections: () => request('/subscriptions/gmail/detections'),
-  gmailSync: id => request(`/subscriptions/gmail/sync/${id}`,{method:'POST'}),
+  gmailSync: (id,rescan=false) => request(`/subscriptions/gmail/sync/${id}`,{method:'POST',body:{rescan}}),
   gmailDecision: (id,decision) => request(`/subscriptions/gmail/detections/${id}/decision`,{method:'POST',body:{decision}}),
   gmailDisconnect: id => request(`/subscriptions/gmail/accounts/${id}`,{method:'DELETE'}),
   subscriptions: () => request('/subscriptions'),
