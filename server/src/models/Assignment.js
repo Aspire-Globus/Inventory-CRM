@@ -82,9 +82,10 @@ export const statusFor = (a) =>
     : a.transferredQuantity >= a.returnedQuantity ? 'Transferred' : 'Returned';
 
 // A physical unit may be issued again after return, but never held twice.
-assignmentSchema.index({ serialNumber: 1 }, { name: 'unique_active_serial', unique: true,
+assignmentSchema.index({ serialNumber: 1 }, { name: 'unique_active_serial_real_v2', unique: true,
   collation: { locale: 'en', strength: 2 },
-  partialFilterExpression: { serialNumber: { $type: 'string' }, status: { $in: ['Assigned', 'Partially Returned'] } } });
+  partialFilterExpression: { serialNumber: { $type: 'string' }, status: { $in: ['Assigned', 'Partially Returned'] },
+    $or: [{ serialNumber: { $lt: 'N/A' } }, { serialNumber: { $gt: 'N/A' } }] } });
 assignmentSchema.index({ employee: 1, status: 1 });
 assignmentSchema.index({ item: 1, status: 1 });
 // Speed up the lists: newest first, by department, by employee code

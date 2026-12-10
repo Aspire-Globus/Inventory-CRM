@@ -18,7 +18,7 @@ async function main() {
     if (a.quantity !== 1 || list.length !== 1 || a.serialNumber) { manual++; continue; }
     let serialNumber;
     try { serialNumber = normalizeSerial(list[0]); } catch { manual++; continue; }
-    if (active.includes(a.status)) {
+    if (active.includes(a.status) && serialNumber !== 'N/A') {
       const rx = new RegExp('^' + serialNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
       const conflict = await Assignment.exists({ _id: { $ne: a._id }, status: { $in: active }, $or: [{ serialNumber: rx }, { serialNumbers: rx }] });
       if (conflict) { manual++; console.log(`Duplicate active serial: assignment ${a._id}; skipped`); continue; }

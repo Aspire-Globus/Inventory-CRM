@@ -4,11 +4,12 @@ import { HttpError } from '../utils/http.js';
 export function normalizeSerial(value) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 200 || /[\r\n]/.test(value))
     throw new HttpError(400, 'A single serial number is required (maximum 200 characters)');
-  return value.trim();
+  return value.trim().toUpperCase() === 'N/A' ? 'N/A' : value.trim();
 }
 export async function ensureSerialAvailable(serial, excludeId) {
   // Wait for the unique index; fail closed if existing data prevents its creation.
   await Assignment.init();
+  if (serial.toUpperCase() === 'N/A') return;
   const escaped = serial.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const rx = new RegExp(`^${escaped}$`, 'i');
   const conflict = await Assignment.exists({ status: { $in: ['Assigned', 'Partially Returned'] },
