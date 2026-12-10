@@ -1,6 +1,6 @@
 // Pure scheduling helpers, shared by the cron worker and manual-sync route.
 const DAY = 24 * 60 * 60 * 1000;
-export const SCAN_VERSION = 8;
+export const SCAN_VERSION = 9;
 export const BATCH_SIZE = 40;
 export const REQUEST_SPACING_MS = 750;
 export const BATCH_BUDGET_MS = 90_000;
@@ -13,6 +13,7 @@ export function createScan(account, now, lookbackDays, rescan = false) {
   const previous = +new Date(account.lastSynced || 0);
   const incremental = !rescan && account.renewalScanVersion === SCAN_VERSION && previous > 0;
   return {
+    version: SCAN_VERSION,
     after: Math.floor(Math.max(start, incremental ? previous - DAY : 0) / 1000),
     before: Math.ceil(+now / 1000),
     full: !incremental,

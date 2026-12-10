@@ -35,6 +35,7 @@ const months=r=>r.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[r.cycle];
 export function latestPaidRows(records){
  const groups=new Map();for(const r of activeBillingRows(records)){const key=paidMembershipKey(r);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
  return [...groups.values()].map(group=>{
+ group.sort((a,b)=> (Date.parse(b.periodStart||b.paymentDate||b.receivedAt)||0)-(Date.parse(a.periodStart||a.paymentDate||a.receivedAt)||0)||(Date.parse(b.receivedAt)||0)-(Date.parse(a.receivedAt)||0));
  const r={...group[0]};
  // Infer only from same account, plan, amount and currency; never across users.
  if(!months(r)&&r.amount>0&&r.currency&&planKey(r)){

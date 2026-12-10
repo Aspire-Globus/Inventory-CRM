@@ -16,7 +16,10 @@ export function invoiceEvidence(text,provider,plan){
  for(const m of clean.matchAll(re)){
    const context=clean.slice(Math.max(0,m.index-150),m.index);
    // A date range must be tied to a billing label or the known subscription line item.
-   if(!/\b(?:billing|subscription|service|coverage|invoice)\s+(?:period|dates?)\b/i.test(context)&&!(provider&&plan&&context.toLowerCase().includes(String(plan).toLowerCase())&&context.toLowerCase().includes(String(provider).toLowerCase())))continue;
+   const following=clean.slice(m.index+m[0].length,m.index+m[0].length+100);
+   const escapeRx=v=>String(v).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+   const adjacentPlan=provider&&plan&&new RegExp('^\\s*(?:'+escapeRx(provider)+'\\s+)?'+escapeRx(plan)+'\\b','i').test(following);
+   if(!adjacentPlan&&!/\b(?:billing|subscription|service|coverage|invoice)\s+(?:period|dates?)\b/i.test(context)&&!(provider&&plan&&context.toLowerCase().includes(String(plan).toLowerCase())&&context.toLowerCase().includes(String(provider).toLowerCase())))continue;
    let a=evidenceDate(m[1]),b=evidenceDate(m[2]);
    if(!a&&b){a=evidenceDate(m[1],b.slice(0,4));if(a&&a>b)a=evidenceDate(m[1],Number(b.slice(0,4))-1);}
    if(a&&!b){b=evidenceDate(m[2],a.slice(0,4));if(b&&b<a)b=evidenceDate(m[2],Number(a.slice(0,4))+1);}

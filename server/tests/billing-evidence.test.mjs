@@ -21,3 +21,10 @@ assert.equal(latestPaidRows(rows).length,3);assert.equal(billingStatusRows(rows,
 const noEvidence=[{...base,_id:'d',email:'d@example.com',receivedAt:'2026-11-17'}];assert.equal(billingStatusRows(noEvidence,'active','2026-12-10').length,0);
 const notice={name:'Claude',plan:'Pro',email:'d@example.com',subject:'Upcoming renewal',receivedAt:'2026-12-09',renewalDate:'2026-12-15',renewalSource:'email',paidReceipt:false};assert.equal(billingStatusRows([...noEvidence,notice],'expiring','2026-12-10').length,1);
 console.log('Billing evidence and account grouping tests passed (19 assertions).');
+const exact='Receipt #2641-6482-8542\nNov 17–Dec 17, 2026\nClaude Pro ₹2,033.05\nQty 1\nSubtotal ₹2,033.05\nTotal excluding tax ₹2,033.05\nGST - India (18%) ₹365.95\nTotal ₹2,399.00\nAmount paid ₹2,399.00';
+for(const input of [exact,htmlToText('<table>'+exact.split('\n').map(s=>'<tr><td>'+s.replace('–','&ndash;')+'</td></tr>').join('')+'</table>')]){
+ const result=receipt(input);assert.equal(result.periodStart,'2026-11-17');assert.equal(result.renewalDate,'2026-12-17');assert.equal(result.cycle,'Monthly');assert.equal(result.amount,2399);assert.equal(result.currency,'INR');
+}
+const renewed=[{...base,_id:'first',email:'writer@example.com',periodStart:'2026-11-17',receivedAt:'2026-11-17',renewalDate:'2026-12-17',cycle:'Monthly'},{...base,_id:'next',email:'writer@example.com',periodStart:'2026-12-17',receivedAt:'2026-12-17',renewalDate:'2027-01-17',cycle:'Monthly'},{...base,_id:'other',email:'developer@example.com',periodStart:'2026-12-01',receivedAt:'2026-12-01',renewalDate:'2027-01-01',cycle:'Monthly'}];
+assert.deepEqual(billingStatusRows(renewed,'active','2026-12-20').map(x=>x._id).sort(),['next','other']);assert.equal(billingStatusRows(renewed,'all').length,3);assert.deepEqual(ui.latestPaidRows(renewed),latestPaidRows(renewed));
+console.log('Exact receipt and fresh renewal regression tests passed.');
