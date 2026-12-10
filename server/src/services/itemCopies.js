@@ -11,7 +11,13 @@ const ops = (item) => [
 ];
 
 /** After editing one item: update its name / category everywhere it is copied. */
-export async function syncItemCopies(item) {
+export async function syncItemCopies(item, session = null) {
+  if (session) {
+    const a = await Assignment.bulkWrite(ops(item), { session });
+    const r = await Repair.bulkWrite(ops(item), { session });
+    const h = await Activity.updateMany({ item: item._id, itemName: { $ne: item.name } }, { $set: { itemName: item.name } }, { session });
+    return { assignments: a.modifiedCount, repairs: r.modifiedCount, history: h.modifiedCount };
+  }
   const [a, r, h] = await Promise.all([
     Assignment.bulkWrite(ops(item)),
     Repair.bulkWrite(ops(item)),

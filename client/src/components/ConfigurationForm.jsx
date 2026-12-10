@@ -12,19 +12,6 @@ export default function ConfigurationForm({ item, assignment, onSerialSaved, onS
   const cfg = cats.byName(item.category);
   const [form, setForm] = useState({ subCategory: item.subCategory || '', brand: item.brand || '', model: item.model || '', name: item.name, specs: { ...item.specs } });
   const [serialText, setSerialText] = useState(assignment?.serialNumber || (assignment?.serialNumbers?.length === 1 ? assignment.serialNumbers[0] : ''));
-  const [serialSaving, setSerialSaving] = useState(false);
-  const saveSerials = async () => {
-    if (serialSaving || saving || !assignment) return;
-    setSerialSaving(true);
-    try {
-      const serialNumber = serialText.trim();
-      if (!serialNumber) throw new Error('Serial Number is required');
-      await api.updateAssignmentSerial(assignment._id, serialNumber);
-      toast('Serial number updated');
-      await onSerialSaved?.();
-    } catch (err) { toast(err.message, 'error'); }
-    finally { setSerialSaving(false); }
-  };
   const [saving, setSaving] = useState(false);
   const fields = cats.fieldsFor(item.category, form.subCategory);
   const change = (key, value) => setForm((f) => ({ ...f, [key]: value }));
@@ -33,7 +20,7 @@ export default function ConfigurationForm({ item, assignment, onSerialSaved, onS
   );
   const submit = async (e) => {
     e.preventDefault();
-    if (saving || serialSaving || !cfg) return;
+    if (saving || !cfg) return;
     if ((cfg.subCategories?.length && !form.subCategory) || !form.name.trim() || (cfg.brands?.length && !form.brand)) return toast('Complete the required item details', 'error');
     // Keep legacy specification values; remove known fields that no longer apply.
     const allowed = new Set(fields.map((f) => f.key));
@@ -41,15 +28,21 @@ export default function ConfigurationForm({ item, assignment, onSerialSaved, onS
     const specs = Object.fromEntries(Object.entries(form.specs).filter(([k, v]) => (allowed.has(k) || !known.has(k)) && String(v ?? '').trim() !== ''));
     setSaving(true);
     try {
-      const updated = await api.updateItem(item._id, { ...form, specs });
-      toast('Item configuration updated');
+      const editableSerial = assignment && assignment.quantity === 1 && (assignment.serialNumbers || []).length <= 1;
+      const serialNumber = serialText.trim();
+      if (editableSerial && !serialNumber) throw new Error('Serial Number is required');
+      const previous = assignment?.serialNumber || assignment?.serialNumbers?.[0] || '';
+      const serialChange = editableSerial && (serialNumber !== previous || !assignment.serialNumber);
+      const updated = await api.updateItem(item._id, { ...form, specs,
+        ...(serialChange ? { assignmentSerial: { assignmentId: assignment._id, serialNumber } } : {}) });
+      toast('Configuration updated successfully');
       await onSaved(updated);
     } catch (err) { toast(err.message, 'error'); }
     finally { setSaving(false); }
   };
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <p className="m-0 p-3 rounded-lg bg-warn-soft text-warn text-sm">This updates the shared inventory item for all units and existing holders. Stock quantities will not change.</p>
+      <p className="m-0 p-3 rounded-lg bg-warn-soft text-warn text-sm">This updates the shared inventory item for all units and existing holders. Stock quantities will not change. Serial number changes apply only to this assigned unit.</p>
       <div className={tw.grid2}>
         <Field label="Category"><input value={item.category} readOnly className="readonly" /></Field>
         <Field label="Sub-category" required={Boolean(cfg?.subCategories?.length)}>{pick(form.subCategory, cfg?.subCategories, (v) => change('subCategory', v), Boolean(cfg?.subCategories?.length))}</Field>
@@ -65,12 +58,11 @@ export default function ConfigurationForm({ item, assignment, onSerialSaved, onS
       {assignment && <div className="border-t border-line pt-3 flex flex-col gap-2">
         {(assignment.quantity !== 1 || (assignment.serialNumbers || []).length > 1) && <p className="text-sm text-danger">Legacy multi-unit record: reconcile its units before editing a single serial number.</p>}
         <Field label="Serial Number" required hint="Applies only to this assigned unit.">
-          <input type="text" maxLength={200} value={serialText} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number" disabled={serialSaving || saving || assignment.quantity !== 1 || (assignment.serialNumbers || []).length > 1} />
+          <input type="text" maxLength={200} value={serialText} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number" disabled={saving || assignment.quantity !== 1 || (assignment.serialNumbers || []).length > 1} />
         </Field>
-        <button type="button" className={tw.btn} onClick={saveSerials} disabled={serialSaving || saving || !serialText.trim() || assignment.quantity !== 1 || (assignment.serialNumbers || []).length > 1}>{serialSaving ? 'Saving…' : 'Save Serial Number'}</button>
       </div>}
       {!cfg && <p className="text-danger text-sm">Category settings are unavailable. Reload before editing.</p>}
-      <div className={tw.formActions}><button type="button" className={tw.btn} onClick={onCancel} disabled={saving || serialSaving}>Cancel</button><button className={tw.btnPrimary} disabled={saving || serialSaving || !cfg}>{saving ? 'Saving…' : 'Save Configuration'}</button></div>
+      <div className={tw.formActions}><button type="button" className={tw.btn} onClick={onCancel} disabled={saving}>Cancel</button><button className={tw.btnPrimary} disabled={saving || !cfg}>{saving ? 'Saving…' : 'Save Configuration'}</button></div>
     </form>
   );
 }

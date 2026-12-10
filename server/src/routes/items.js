@@ -1,3 +1,5 @@
+import mongoose from 'mongoose';
+import { normalizeSerial, ensureSerialAvailable, serialConflict } from '../services/serials.js';
 import { Router } from 'express';
 import Repair, { OPEN_REPAIR } from '../models/Repair.js';
 import { requireAdmin } from '../middleware/auth.js';
@@ -80,10 +82,10 @@ function sameSpecs(a = {}, b = {}) {
   const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
   return [...keys].every((k) => norm(x[k]) === norm(y[k]));
 }
-export async function findDuplicate(data, excludeId) {
+export async function findDuplicate(data, excludeId, session = null) {
   if (!data.category || !data.name) return null;
   const list = await Item.find({ category: { $regex: `^${escapeRegex(String(data.category).trim())}$`, $options: 'i' }, ...(excludeId && { _id: { $ne: excludeId } }) })
-    .select('-image').lean();
+    .select('-image').session(session).lean();
   return list.find(
     (i) =>
       norm(i.subCategory) === norm(data.subCategory) &&
@@ -243,6 +245,46 @@ router.put(
   '/:id',
   itemForm,
   asyncHandler(cleanup(async (req, res) => {
+    // One atomic request for shared configuration and this unit's serial.
+    if (req.body.assignmentSerial !== undefined) {
+      if (!req.user?.can('assignments')) throw new HttpError(403, 'You do not have permission to edit assignments');
+      const { assignmentId, serialNumber: rawSerial } = req.body.assignmentSerial || {};
+      if (!mongoose.isValidObjectId(assignmentId) || !mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid assignment or item ID');
+      if (req.file) throw new HttpError(400, 'Image uploads are not supported in combined configuration edits');
+      const serialNumber = normalizeSerial(rawSerial);
+      await Assignment.init();
+      const session = await mongoose.startSession();
+      let updated, assignment, changes, beforeSerial;
+      try {
+        await session.withTransaction(async () => {
+          const item = await Item.findById(req.params.id).session(session);
+          if (!item || item.status === 'Inactive') throw new HttpError(400, 'Item is unavailable or inactive');
+          assignment = await Assignment.findOne({ _id: assignmentId, item: item._id }).session(session);
+          if (!assignment || assignment.quantity !== 1 || assignment.returnedQuantity >= assignment.quantity || (assignment.serialNumbers || []).length > 1 || CLOSED.includes(assignment.status)) throw new HttpError(409, 'Assignment is closed or cannot be edited');
+          await ensureSerialAvailable(serialNumber, assignment._id, session);
+          const before = plain(item);
+          const update = {};
+          for (const key of ['name', 'subCategory', 'brand', 'model', 'specs']) {
+            if (req.body[key] !== undefined) update[key] = req.body[key];
+          }
+          const candidate = { ...before, ...update };
+          const dup = await findDuplicate(candidate, item._id, session);
+          if (dup) throw duplicateError(dup);
+          beforeSerial = assignment.serialNumber || (assignment.serialNumbers || []).join(', ');
+          updated = await Item.findByIdAndUpdate(item._id, { $set: update }, { new: true, runValidators: true, session });
+          await Assignment.updateOne({ _id: assignment._id }, { $set: { serialNumber }, $unset: { serialNumbers: 1 } }, { session, runValidators: true });
+          if (before.name !== updated.name) await syncItemCopies(updated, session);
+          changes = diff(before, plain(updated), ITEM_FIELDS);
+        });
+      } catch (err) { throw serialConflict(err); }
+      finally { await session.endSession(); }
+      // Audit after commit; a logging failure must not report the committed save as failed.
+      try {
+        if (changes.length) await notify(req, { action: 'updated', entity: 'Item', entityId: updated._id, entityName: updated.name, message: `${req.user.name} edited item configuration`, changes });
+        if (beforeSerial !== serialNumber) await notify(req, { action: 'updated', entity: 'Assignment', entityId: assignment._id, entityName: updated.name, message: `${req.user.name} updated serial number for ${updated.name}`, changes: [{ field: 'Serial Number', from: beforeSerial || '—', to: serialNumber }] });
+      } catch { console.warn('[configuration] Audit notification failed after committed update'); }
+      return res.json(updated);
+    }
     const item = await Item.findById(req.params.id);
     if (!item) throw new HttpError(404, 'Item not found');
     if (item.status === 'Inactive') throw new HttpError(400, `${item.name} is Inactive — make it Active before changing it`);
