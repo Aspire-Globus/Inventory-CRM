@@ -4,7 +4,8 @@ const money = '(?:(USD|INR|EUR|GBP)\\s*([\\d,]+\\.\\d{2})|([\\d,]+\\.\\d{2})\\s*
 const readMoney = m => m ? {amount:Number((m[2]||m[3]).replace(/,/g,'')),currency:(m[1]||m[4]).toUpperCase()} : {};
 export function parseInvoice(text, provider){
  const clean=text.replace(/\s+/g,' ');
- const invoiceNumber=clean.match(/\bInvoice\s*(?:number|no\.?|#|:)?\s*([A-Z][A-Z0-9]*[_-][A-Z0-9_-]+|\d{5,})\b/i)?.[1];
+ const receiptNumber=clean.match(/\bReceipt\s*(?:number|no\.?|#|:)\s*([A-Z0-9][A-Z0-9-]{4,})\b/i)?.[1];
+ const invoiceNumber=clean.match(/\bInvoice\s*(?:number|no\.?|#|:)?\s*([A-Z][A-Z0-9]*[_-][A-Z0-9_-]+|\d{5,})\b/i)?.[1]||receiptNumber;
  const total=readMoney(clean.match(new RegExp('(?:total(?:\\s+(?:order|cost|paid|amount|due))?|amount paid|invoice total)\\s*[:–-]?\\s*'+money,'i')));
  const items=[];
  if(provider==='Hostinger'){

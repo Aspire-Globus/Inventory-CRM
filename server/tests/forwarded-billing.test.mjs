@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {billingIdentity} from '../src/services/forwardedBilling.js';
+import {latestPaidRows,billingStatusRows} from '../src/services/billingAlertRows.mjs';
+import * as ui from '../../client/src/components/activeBilling.mjs';
+import {parseInvoice} from '../src/services/invoiceParser.js';
+const headers={from:'forwarder@example.com',subject:'Fwd: Payment receipt',to:'new@example.com'};
+const id=billingIdentity({header:n=>headers[n]||'',email:'new@example.com',text:'---------- Forwarded message --------- From: Billing <billing@vendor.com> Date: Wed, Nov 18, 2026 at 10:00 AM To: old@example.com Subject: Payment receipt\nAmount paid USD 249'});
+assert.equal(id.purchasingEmail,'old@example.com');assert.equal(id.from,'Billing <billing@vendor.com>');assert.equal(id.forwarded,true);
+assert.equal(billingIdentity({header:n=>headers[n]||'',email:'new@example.com',text:'Receipt'}).purchasingEmail,null);
+assert.equal(parseInvoice('Receipt #2641-6482-8542','Claude').invoiceNumber,'2641-6482-8542');
+const base={name:'ACF PRO',plan:'Agency',paidReceipt:true,subject:'Renewal order complete',cycle:'Yearly',receivedAt:'2026-11-18',renewalDate:'2025-11-18',renewalSource:'receipt',amount:249,currency:'USD',invoiceNumber:'ABC-12345'};
+const rows=[{...base,_id:'a',email:'old@example.com'},{...base,_id:'b',email:'new@example.com',purchasingEmail:'old@example.com',forwarded:true,originalReceivedAt:'2026-11-18'},{...base,_id:'c',email:'new@example.com',purchasingEmail:'new@example.com'}];
+assert.equal(latestPaidRows(rows).length,2);assert.equal(billingStatusRows(rows,'all').length,2);assert.equal(billingStatusRows(rows,'active','2026-12-11').length,2);assert.ok(latestPaidRows(rows).every(r=>r.renewalDate==='2027-11-18'));assert.deepEqual(ui.latestPaidRows(rows),latestPaidRows(rows));
+assert.equal(billingStatusRows([{...base,_id:'unknown',email:'new@example.com',forwarded:true}], 'active','2026-12-11').length,0);
+console.log('11 forwarded billing and date assertions passed');

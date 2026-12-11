@@ -3,8 +3,9 @@ import Icon from './Icons.jsx';
 import {tw} from './tw.js';
 export const emptyFilters={search:'',provider:'',email:'',cycle:'',status:'',range:'',from:'',to:''};
 export function matchesSubscription(row,f,dateField,emailField){
- const text=[row.name,row.plan,row.subject,row[emailField],row.department,row.invoiceNumber].filter(Boolean).join(' ').toLowerCase();
- if(f.search&&!text.includes(f.search.trim().toLowerCase())||f.provider&&row.name!==f.provider||f.email&&row[emailField]!==f.email||f.status&&row.status!==f.status||f.cycle&&String(row.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[row.cycle]||row.cycle||'missing')!==f.cycle)return false;
+ const account=row[emailField]||(emailField==='purchasingEmail'&&!row.forwarded?row.email:'');
+ const text=[row.email,account,row.name,row.plan,row.subject,row[emailField],row.department,row.invoiceNumber].filter(Boolean).join(' ').toLowerCase();
+ if(f.search&&!text.includes(f.search.trim().toLowerCase())||f.provider&&row.name!==f.provider||f.email&&account!==f.email||f.status&&row.status!==f.status||f.cycle&&String(row.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[row.cycle]||row.cycle||'missing')!==f.cycle)return false;
  if(!f.range)return true;
  const date=String(row[dateField]||'').slice(0,10); if(!date)return false;
  if(f.range==='custom')return (!f.from||date>=f.from)&&(!f.to||date<=f.to)&&(!f.from||!f.to||f.from<=f.to);

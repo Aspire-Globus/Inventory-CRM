@@ -10,7 +10,7 @@ export async function checkSubscriptionReminders(now=new Date()){
   const allowed=(process.env.GMAIL_ALLOWED_EMAILS||process.env.GMAIL_ALLOWED_EMAIL||'developer@aspireglobus.com').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
   const [saved,evidence]=await Promise.all([
     Subscription.find({}).select('name plan accountEmail status cycle renewalDate').lean(),
-    GmailDetection.find({email:{$in:allowed},decision:{$in:['pending','reviewed']}}).select('email name plan subject paidReceipt receivedAt renewalDate renewalSource periodEnd periodStart paymentDate cycle cycleSource billingMonths amount currency subscriptionId').lean()
+    GmailDetection.find({email:{$in:allowed},decision:{$in:['pending','reviewed']}}).select('email purchasingEmail forwarded originalReceivedAt messageId invoiceNumber name plan subject paidReceipt receivedAt renewalDate renewalSource periodEnd periodStart paymentDate cycle cycleSource billingMonths amount currency subscriptionId').lean()
   ]);
   const alerts=renewalCandidates(saved,evidence,latestPaidRows,indiaToday(now));
   for(const r of alerts){

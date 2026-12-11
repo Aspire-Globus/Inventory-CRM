@@ -4,18 +4,19 @@ const failure = /\b(?:billing failure|payment fail(?:ed|ure)?|failed (?:payment|
 const reminder = /\b(?:renewal reminder|will renew|renews? soon|upcoming renewal|upcoming payment|renew your|renewal due|subscription reminder|renewal notice|payment reminder|invoice due)\b/i;
 const paidSubject = /\b(?:receipt|payment successful|payment received|payment confirmation|payment completed|payment processed|renewal order.*complete|invoice (?:paid|payment successful)|successfully (?:paid|renewed)|paid invoice)\b/i;
 export function activeBillingRows(records) {
-  return (Array.isArray(records) ? records : []).filter(r => {
+  const seen=new Set();return (Array.isArray(records) ? records : []).filter(r => {
     if (!r || !r.email || !r.name) return false;
     const subject = String(r.subject || '');
     if (failure.test(subject) || reminder.test(subject)) return false;
     if (r.paidReceipt === true || paidSubject.test(subject)) return true;
     return false;
-  }).sort((a,b)=>(Date.parse(b.receivedAt)||0)-(Date.parse(a.receivedAt)||0));
+  }).sort((a,b)=>Number(Boolean(b.purchasingEmail))-Number(Boolean(a.purchasingEmail))||Number(Boolean(a.forwarded))-Number(Boolean(b.forwarded))||(Date.parse(b.receivedAt)||0)-(Date.parse(a.receivedAt)||0)).filter(r=>{if(!r.invoiceNumber||!owner(r)||r.amount==null||!r.currency)return true;const k=JSON.stringify([owner(r),norm(r.name),norm(r.invoiceNumber),planKey(r),r.amount,norm(r.currency)]);if(seen.has(k))return false;seen.add(k);return true;}).sort((a,b)=>(Date.parse(b.receivedAt)||0)-(Date.parse(a.receivedAt)||0));
 }
 
 export const statusTabs=[['all','All'],['active','Active'],['expiring','Expiring soon'],['due','Due today'],['expired','Expired'],['history','Paid history']];
 export const indiaToday=()=>new Date(Date.now()+330*60000).toISOString().slice(0,10);
 export function renewalState(row,today=indiaToday(),saved=false){
+ if(!saved && row.forwarded && !row.purchasingEmail)return 'review';
  if(saved && row.status==='Expired')return 'expired';
  if(saved && row.status!=='Active')return 'history';
  const raw=row.renewalDate||row.periodEnd;
@@ -27,24 +28,26 @@ export function renewalState(row,today=indiaToday(),saved=false){
  return days<0?'expired':days===0?'due':days<=5?'expiring':'active';
 }
 const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,' ');
+const owner=r=>norm(r.purchasingEmail||(!r.forwarded?r.email:''));
+const identity=r=>owner(r)||`unverified:${r.email}:${r.messageId||r._id}`;
 const planKey=r=>{const plan=norm(r.plan),name=norm(r.name);return plan.startsWith(name+' ')?plan.slice(name.length+1):plan;};
-export const paidMembershipKey=r=>JSON.stringify([norm(r.email),norm(r.name),planKey(r),norm(r.subscriptionId)]);
+export const paidMembershipKey=r=>JSON.stringify([identity(r),norm(r.name),planKey(r),norm(r.subscriptionId)]);
 const day=v=>{const d=v instanceof Date?v.toISOString().slice(0,10):String(v||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))?d:'';};
 function plusMonths(raw,n){const d=new Date(raw);if(!Number.isFinite(+d))return;const original=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);d.setUTCDate(Math.min(original,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));return d.toISOString().slice(0,10);}
 const months=r=>r.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[r.cycle];
 export function latestPaidRows(records){
  const groups=new Map();for(const r of activeBillingRows(records)){const key=paidMembershipKey(r);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
  return [...groups.values()].map(group=>{
- group.sort((a,b)=> (Date.parse(b.periodStart||b.paymentDate||b.receivedAt)||0)-(Date.parse(a.periodStart||a.paymentDate||a.receivedAt)||0)||(Date.parse(b.receivedAt)||0)-(Date.parse(a.receivedAt)||0));
+ group.sort((a,b)=> (Date.parse(b.paymentDate||b.originalReceivedAt||(!b.forwarded&&b.receivedAt)||b.periodStart)||0)-(Date.parse(a.paymentDate||a.originalReceivedAt||(!a.forwarded&&a.receivedAt)||a.periodStart)||0)||(Date.parse(b.receivedAt)||0)-(Date.parse(a.receivedAt)||0));
  const r={...group[0]};
  // Infer only from same account, plan, amount and currency; never across users.
  if(!months(r)&&r.amount>0&&r.currency&&planKey(r)){
  const candidates=group.slice(1).filter(x=>x.amount===r.amount&&norm(x.currency)===norm(r.currency)&&months(x)&&x.cycleSource!=='pattern');
  const known=[...new Set(candidates.map(months))];if(known.length===1){r.billingMonths=known[0];r.cycle=({1:'Monthly',3:'Quarterly',12:'Yearly'})[known[0]]||'Custom';r.cycleSource='pattern';}
  }
- if(!day(r.renewalDate)&&!day(r.periodEnd)&&months(r)&&r.cycle!=='Lifetime'){r.renewalDate=plusMonths(r.periodStart||r.paymentDate||r.receivedAt,months(r));r.renewalSource='receipt';}
- const siblings=[...groups.values()].map(g=>g[0]).filter(x=>norm(x.email)===norm(r.email)&&norm(x.name)===norm(r.name));
- const notice=records.filter(x=>norm(x.email)===norm(r.email)&&norm(x.name)===norm(r.name)&&x.paidReceipt!==true&&x.renewalSource==='email'&&/\b(?:renewal reminder|will renew|upcoming renewal|renews? soon)\b/i.test(x.subject||'')&&!failure.test(x.subject||'')&&+new Date(x.receivedAt)>+new Date(r.receivedAt)&&day(x.renewalDate)&&day(x.renewalDate)>=day(r.receivedAt)&&(planKey(x)?planKey(x)===planKey(r)&&siblings.filter(y=>planKey(y)===planKey(r)).length===1:siblings.length===1)).sort((a,b)=>+new Date(b.receivedAt)-+new Date(a.receivedAt))[0];
+ const anchor=day(r.paymentDate||r.originalReceivedAt||(!r.forwarded&&r.receivedAt));const end=day(r.periodEnd), start=day(r.periodStart);if(start&&end>start&&(!anchor||end>=anchor)){r.renewalDate=end;r.renewalSource='email';}else if(anchor&&(!day(r.renewalDate)||day(r.renewalDate)<anchor)){r.renewalDate=months(r)&&r.cycle!=='Lifetime'?plusMonths(anchor,months(r)):null;r.renewalSource=r.renewalDate?'receipt':null;if(end<anchor)r.periodEnd=null;}
+ const siblings=[...groups.values()].map(g=>g[0]).filter(x=>identity(x)===identity(r)&&norm(x.name)===norm(r.name));
+ const notice=records.filter(x=>identity(x)===identity(r)&&norm(x.name)===norm(r.name)&&x.paidReceipt!==true&&x.renewalSource==='email'&&/\b(?:renewal reminder|will renew|upcoming renewal|renews? soon)\b/i.test(x.subject||'')&&!failure.test(x.subject||'')&&+new Date(x.receivedAt)>+new Date(r.receivedAt)&&day(x.renewalDate)&&day(x.renewalDate)>=day(r.receivedAt)&&(planKey(x)?planKey(x)===planKey(r)&&siblings.filter(y=>planKey(y)===planKey(r)).length===1:siblings.length===1)).sort((a,b)=>+new Date(b.receivedAt)-+new Date(a.receivedAt))[0];
  if(notice&&(!day(r.renewalDate)||['pattern','receipt'].includes(r.renewalSource))){r.renewalDate=notice.renewalDate;r.renewalSource='email';}
  return r;
  });

@@ -1,6 +1,6 @@
 // Pure scheduling helpers, shared by the cron worker and manual-sync route.
 const DAY = 24 * 60 * 60 * 1000;
-export const SCAN_VERSION = 9;
+export const SCAN_VERSION = 10;
 export const BATCH_SIZE = 40;
 export const REQUEST_SPACING_MS = 750;
 export const BATCH_BUDGET_MS = 90_000;

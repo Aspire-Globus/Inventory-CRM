@@ -17,7 +17,7 @@ export function explicitRenewalDate(content){
 export function htmlToText(html){return html.replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&(?:nbsp|#160|#xA0);/gi,' ').replace(/&(?:ndash|#8211);/gi,'–').replace(/&(?:mdash|#8212);/gi,'—').replace(/&(?:minus|#8722);/gi,'−').replace(/&(?:amp|#38);/gi,'&').replace(/&(?:dollar|#36);/gi,'$').replace(/&#(\d+);/g,(m,n)=>Number(n)<=0x10ffff?String.fromCodePoint(Number(n)):m).replace(/&#x([a-f0-9]+);/gi,(m,n)=>parseInt(n,16)<=0x10ffff?String.fromCodePoint(parseInt(n,16)):m).replace(/\s+/g,' ').trim();}
 export function addMonths(value,n){const d=new Date(value);if(!Number.isFinite(+d))return undefined;const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.toISOString().slice(0,10);}
 export function inferReceiptCycle(rows){
-  const dates=[...new Set(rows.map(r=>new Date(r.receivedAt)).filter(d=>Number.isFinite(+d)).map(d=>d.toISOString().slice(0,10)))].sort();
+  const dates=[...new Set(rows.map(r=>new Date(r.paymentDate||r.originalReceivedAt||(!r.forwarded?r.receivedAt:null)||NaN)).filter(d=>Number.isFinite(+d)).map(d=>d.toISOString().slice(0,10)))].sort();
   if(dates.length<3)return undefined;const last=dates.slice(-3);for(const [cycle,n] of [['Monthly',1],['Quarterly',3],['Yearly',12]]){
     if(last.slice(1).every((d,i)=>Math.abs(Date.parse(d)-Date.parse(addMonths(last[i],n)))<=2*86400000))return {cycle,renewalDate:addMonths(last[2],n),latest:last[2]};
   }return undefined;
