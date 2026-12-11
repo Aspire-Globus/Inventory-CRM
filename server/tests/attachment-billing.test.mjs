@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {detect} from '../src/services/subscriptionDetector.js';
+import {billingStatusRows} from '../src/services/billingAlertRows.mjs';
+import {renewalCandidates} from '../src/services/renewalCandidates.mjs';
+import {latestPaidRows} from '../src/services/billingAlertRows.mjs';
+const pdf='Invoice number ABC-12345\nDate paid December 7, 2026\nChatGPT Plus\nDec 7–Jan 7, 2027\nAmount paid USD 20.00';
+const r=detect({from:'OpenAI <noreply@tm.openai.com>',subject:'Your ChatGPT invoice for expensing',text:'Your ChatGPT invoice is attached as a PDF.',attachmentText:pdf});
+assert.equal(r.paidReceipt,true);assert.equal(r.plan,'Plus');assert.equal(r.amount,20);assert.equal(r.currency,'USD');assert.equal(r.cycle,'Monthly');assert.equal(r.renewalDate,'2027-01-07');
+assert.equal(detect({from:'billing@vendor.example',subject:'Document attached',attachmentText:'Invoice number ABC-12345 Subscription monthly Amount paid USD 25.00'}).paidReceipt,true);
+assert.equal(detect({from:'billing@vendor.example',subject:'Invoice attached',attachmentText:'Subscription monthly Amount due USD 25.00'}).paidReceipt,false);
+assert.equal(detect({from:'billing@vendor.example',subject:'Invoice attached',attachmentText:'Subscription monthly Amount paid USD 0.00'}).paidReceipt,false);
+const row={...r,email:'inbox@example.com',forwarded:true,messageId:'x',receivedAt:'2026-12-07'};
+assert.equal(billingStatusRows([row],'active','2026-12-11').length,1);
+assert.equal(renewalCandidates([], [row],latestPaidRows,'2027-01-03').length,1);
+console.log('11 attachment billing assertions passed');

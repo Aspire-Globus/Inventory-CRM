@@ -16,7 +16,7 @@ export function renewalCandidates(saved, detections, latestPaidRows, today=india
   const paid=latestPaidRows(detections);
   for(const r of paid){
     const key=membershipKey(r);
-    if(savedKeys.has(key)||r.cycle==='Lifetime'||(r.forwarded&&!r.purchasingEmail))continue;
+    if(savedKeys.has(key)||r.cycle==='Lifetime')continue;
     let date=dateOnly(r.renewalDate)||dateOnly(r.periodEnd);
     rows.push({...r,verified:false,alertDate:date,alertKey:key});
   }

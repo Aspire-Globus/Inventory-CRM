@@ -66,19 +66,24 @@ export function cycleFromPeriod(start,end){
   }
 }
 
-export function detect({from='',subject='',text=''}){
+export function detect({from='',subject='',text='',attachmentText=''}){
   const domain=(from.match(/@([a-z0-9.-]+)(?:>|\s|$)/i)?.[1]||'').toLowerCase();
   let provider=providers.find(([,domains])=>domains.some(d=>domain===d||domain.endsWith('.'+d)));
-  const content=(subject+'\n'+text).replace(/\s+/g,' ');
+  const content=(subject+'\n'+text+'\n'+(attachmentText&& !text.includes(attachmentText)?attachmentText:'')).replace(/\s+/g,' ');
   if(!provider&&(domain==='stripe.com'||domain.endsWith('.stripe.com'))&&/\b(?:Claude\s+(?:Pro|Max|Team)|Anthropic)\b/i.test(content)&&/\b(?:invoice|receipt|payment)\b/i.test(subject))provider=providers[1];
   if(!provider&&/\b(?:ChatGPT|OpenAI)\b/i.test(content)&&(/stripe\.com$/.test(domain)||/\b(?:invoice|receipt)\b/i.test(subject)))provider=providers[0];
-  if(!/\b(invoice|receipt|payment|billing|renewal|renewed|subscription|membership|renew|charged|order|purchase|plan)\b/i.test(subject)&&!(provider?.[0]==='Hostinger'&&/\b(?:order summary|we got your payment)\b/i.test(content)))return null;
+  if(!/\b(invoice|receipt|payment|billing|renewal|renewed|subscription|membership|renew|charged|order|purchase|plan)\b/i.test(subject+' '+attachmentText)&&!(provider?.[0]==='Hostinger'&&/\b(?:order summary|we got your payment)\b/i.test(content)))return null;
   if(/\b(?:holiday season game plan|wealth of tools|developer’s guide|developer's guide|pre-order|preorder|pricing changes|at current pricing|take \d+% off|save \d+%|special offer|newsletter|webinar|introducing|save on|discount|take advantage|improve subscription retention)\b/i.test(subject)||/^(?:news|marketing)\./i.test(domain))return null;
   if(!provider&&!/\b(subscription|membership|renewal|renewed|recurring)\b/i.test(content))return null;
   let price=content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due|invoice total)\s*[:\s]*\b(INR|USD|EUR|GBP)\s*([\d,]+(?:\.\d{1,2})?)/i)||content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|total due|invoice total)\s*[:\s]*(₹|\$|€|£)\s*([\d,]+(?:\.\d{1,2})?)/i);
   if(!price){const suffix=content.match(/(?:total paid|amount paid|payment amount|total amount|amount charged|invoice total)\s*[:\s]*([\d,]+(?:\.\d{1,2})?)\s*(INR|USD|EUR|GBP)\b/i);if(suffix)price=[suffix[0],suffix[2],suffix[1]];}
   const currency=price?({'₹':'INR','$':'USD','€':'EUR','£':'GBP'}[price[1]]||price[1].toUpperCase()):undefined;
-  const details=billingDetails(content,provider?.[0]); if(!details.periodStart||!details.periodEnd)Object.assign(details,receiptPeriod(content,provider?.[0])); const evidence=invoiceEvidence(content,provider?.[0],details.plan); for(const [k,v] of Object.entries(evidence))if(v!=null)details[k]=v; const renewalDate=explicitRenewalDate(content)||evidence.renewalDate||details.periodEnd; const paid=(/\b(?:receipt|payment successful|payment received|payment confirmation|renewal order.*complete|invoice paid|paid invoice)\b/i.test(subject)||(/\binvoice\b/i.test(subject)&&/\b(?:payment successful|payment received|paid on|date paid|amount paid)\b/i.test(text)&&!/\b(?:unpaid|payment due|past due|amount paid\s*[:]?\s*(?:INR|USD|EUR|GBP|[$₹€£])?\s*0(?:\.00)?\b)\b/i.test(text)))&&!/\b(?:failed|declined|refund|update.*payment|cancel)\b/i.test(subject);
+  const details=billingDetails(content,provider?.[0]); if(!details.periodStart||!details.periodEnd)Object.assign(details,receiptPeriod(content,provider?.[0])); const evidence=invoiceEvidence(content,provider?.[0],details.plan); for(const [k,v] of Object.entries(evidence))if(v!=null)details[k]=v; const renewalDate=explicitRenewalDate(content)||evidence.renewalDate||details.periodEnd; let paid=(/\b(?:receipt|payment successful|payment received|payment confirmation|renewal order.*complete|invoice paid|paid invoice)\b/i.test(subject)||(/\binvoice\b/i.test(subject)&&/\b(?:payment successful|payment received|paid on|date paid|amount paid)\b/i.test(text)&&!/\b(?:unpaid|payment due|past due|amount paid\s*[:]?\s*(?:INR|USD|EUR|GBP|[$₹€£])?\s*0(?:\.00)?\b)\b/i.test(text)))&&!/\b(?:failed|declined|refund|update.*payment|cancel)\b/i.test(subject);
+  // Attachment-only invoices need positive payment evidence, not just an invoice total.
+  const proof=(attachmentText||text).replace(/\s+/g,' ');
+  const positivePaid=/\b(?:amount paid|total paid|paid amount)\s*[:–-]?\s*(?:(?:USD|INR|EUR|GBP|US\$|[$₹€£])\s*)?([\d,]+(?:\.\d{1,2})?)/i.exec(proof);
+  const paidProof=Boolean(positivePaid&&Number(positivePaid[1].replace(/,/g,''))>0)||/\b(?:payment (?:successful|received|completed)|paid on|date paid|invoice paid|paid in full)\b/i.test(proof);
+  if(paidProof&&!/\b(?:unpaid|past due|payment failed|payment declined|refund(?:ed)?|amount paid\s*:?\s*(?:USD|INR|EUR|GBP|[$₹€£])?\s*0(?:\.00)?(?![\d.]))\b/i.test(proof)&&!/\b(?:failed|declined|refund|cancel)\b/i.test(subject))paid=true;
   const invoice=parseInvoice(content,provider?.[0]); const primary=invoice.lineItems?.find(x=>x.periodEnd)||invoice.lineItems?.[0];
   const result={...details,...invoice,renewalDate,renewalSource:renewalDate?'email':undefined,paidReceipt:paid,name:provider?.[0]||domain||'Unknown provider',subject:subject.slice(0,300),amount:price?Number(price[2].replace(/,/g,'')):undefined,currency};
   if(primary){for(const k of ['plan','periodStart','periodEnd','billingMonths','amount','currency'])if(primary[k]!=null)result[k]=primary[k];if(primary.periodEnd){result.renewalDate=primary.periodEnd;result.renewalSource='email';}}

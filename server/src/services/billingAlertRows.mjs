@@ -16,7 +16,6 @@ export function activeBillingRows(records) {
 export const statusTabs=[['all','All'],['active','Active'],['expiring','Expiring soon'],['due','Due today'],['expired','Expired'],['history','Paid history']];
 export const indiaToday=()=>new Date(Date.now()+330*60000).toISOString().slice(0,10);
 export function renewalState(row,today=indiaToday(),saved=false){
- if(!saved && row.forwarded && !row.purchasingEmail)return 'review';
  if(saved && row.status==='Expired')return 'expired';
  if(saved && row.status!=='Active')return 'history';
  const raw=row.renewalDate||row.periodEnd;
