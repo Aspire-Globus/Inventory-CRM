@@ -8,7 +8,8 @@ import { ReportDamageForm } from '../components/RepairForms.jsx';
 // Loaded only when Import is clicked (keeps the Excel/CSV code out of the first page load)
 const ImportDialog = lazy(() => import('../components/ImportDialog.jsx'));
 import { CategoryCards } from './Dashboard.jsx';
-import { useCategories, newestFirst } from '../categories.jsx';
+import { summarizeInventory } from '../utils/categoryCards.mjs';
+import { useCategories } from '../categories.jsx';
 import { BulkBar, CheckAll, CheckCell, Pagination, SortTh, usePagination, useSelection, useSort } from '../components/table.jsx';
 import { tw } from '../components/tw.js';
 import { ListSkeleton, TableSkeleton } from '../components/Skeleton.jsx';
@@ -572,21 +573,10 @@ export default function Inventory() {
     });
     setUrlParams(next, { replace: true });
   }, [items, urlParams]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { names, list: catList, specSummary, icon } = useCategories();
+  const { names, specSummary, icon } = useCategories();
 
-  // Category cards: newest category first (same order as Manage Categories)
-  const summary = useMemo(() => {
-    const m = {};
-    (items || []).filter((i) => i.status !== 'Inactive').forEach((i) => {
-      m[i.category] ??= { category: i.category, total: 0, available: 0, lowItems: 0 };
-      m[i.category].total += i.totalQuantity;
-      m[i.category].available += i.availableQuantity;
-      if (i.isLowStock) m[i.category].lowItems += 1; // each item's own alert level
-    });
-    const newest = newestFirst(catList).map((c) => c.name);
-    const order = [...newest, ...Object.keys(m).filter((c) => !newest.includes(c))];
-    return order.map((c) => m[c]).filter(Boolean);
-  }, [items, catList]);
+  // Use actual item counters, including department allocations and repairs.
+  const summary = useMemo(() => summarizeInventory(items || []), [items]);
 
   const filtered = useMemo(
     () => (items || []).filter(

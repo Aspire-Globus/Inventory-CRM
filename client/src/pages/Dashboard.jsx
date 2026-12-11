@@ -7,31 +7,20 @@ import { PageSkeleton } from '../components/Skeleton.jsx';
 import { useCategories } from '../categories.jsx';
 import { useAuth } from '../auth.jsx';
 
-// Keep category cards in the same fixed order on Dashboard and Inventory.
-const categoryPriority = (name) => {
-  const key = String(name || '').trim().toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
-  const groups = [
-    ['system', 'systems', 'desktop system', 'desktop systems'],
-    ['monitor', 'monitors', 'display monitor', 'display monitors'],
-    ['keyboard', 'keyboards'],
-    ['mouse', 'mice'],
-    ['cable', 'cables', 'wire cable', 'wire cables', 'wired cable', 'wired cables', 'monitor cable', 'monitor cables'],
-  ];
-  const rank = groups.findIndex((group) => group.includes(key));
-  return rank === -1 ? groups.length : rank;
-};
+import { mergeCategoryCards } from '../utils/categoryCards.mjs';
 
 // Stock per category: Total, In use (with employees) and Available (on the shelf)
 export function CategoryCards({ data, onCategoryClick }) {
   const cats = useCategories();
-  if (!data?.length) return null;
+  const cards = mergeCategoryCards(cats?.list || [], data || []);
+  if (!cards.length) return null;
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
-      {[...data].sort((a, b) => categoryPriority(a.category) - categoryPriority(b.category) || String(a.category).localeCompare(String(b.category), undefined, { sensitivity: 'base' })).map((c) => {
+      {cards.map((c) => {
         const inUse = c.assigned ?? c.total - c.available - (c.repair || 0);
         const usedPct = c.total ? Math.round((inUse / c.total) * 100) : 0;
         // Low = at least one item in this category is at / below its own alert level
-        const low = c.lowItems != null ? c.lowItems > 0 : c.available <= 5;
+        const low = c.total > 0 && (c.lowItems ?? 0) > 0;
         return (
           <Link key={c.category}
             to={`/inventory?category=${encodeURIComponent(c.category)}&status=All&search=`}
@@ -46,7 +35,7 @@ export function CategoryCards({ data, onCategoryClick }) {
             <span className={`absolute inset-y-0 left-0 w-1.5 ${low ? 'bg-warn' : 'bg-brand'}`} />
             <div className="flex items-center gap-2 text-ink">
               <Icon name={cats?.icon(c.category) || c.category} size={18} className="text-brand" />
-              <span className="flex-1 text-[14px] font-semibold truncate">{c.category === 'System' ? 'Systems' : c.category}</span>
+              <span className="flex-1 text-[14px] font-semibold min-w-0 break-words">{c.category === 'System' ? 'Systems' : c.category}</span>
               {low && <span className="ml-auto px-2 py-0.5 rounded-md bg-warn-soft text-warn text-[11px] font-semibold whitespace-nowrap">Low Stock</span>}
             </div>
             <div className="mt-4 grid grid-cols-3 gap-2 text-center">
@@ -99,7 +88,7 @@ export default function Dashboard() {
       <div className={`${tw.card} grid grid-cols-6 divide-x divide-line max-xl:grid-cols-3 max-xl:divide-x-0 max-sm:grid-cols-2`}>
         {[
           ['Total stock', totals.total],
-          ['With employees', totals.assigned],
+          ['In use', totals.assigned],
           ['Damaged / in repair', totals.repair || 0, '/repairs'],
           ['On the shelf', totals.available],
           ['Open assignments', activeAssignments],
