@@ -9,7 +9,7 @@ import Inventory from './pages/Inventory.jsx';
 import Categories from './pages/Categories.jsx';
 import Employees from './pages/Employees.jsx';
 import EmployeeDetail from './pages/EmployeeDetail.jsx';
-import Assignments from './pages/Assignments.jsx';
+import AssignmentWorkspace, { LegacyDepartmentAssignments } from './pages/AssignmentWorkspace.jsx';
 import AssignPage from './pages/AssignPage.jsx';
 import Repairs from './pages/Repairs.jsx';
 import Departments from './pages/Departments.jsx';
@@ -36,7 +36,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="inventory/categories" element={<RequireAuth perm="inventory"><Categories /></RequireAuth>} />
             <Route path="employees" element={<Employees />} />
             <Route path="employees/:id" element={<EmployeeDetail />} />
-            <Route path="assignments" element={<Assignments />} />
+            <Route path="assignments" element={<AssignmentWorkspace />} />
+            <Route path="department-assignments" element={<LegacyDepartmentAssignments />} />
             <Route path="assignments/new" element={<RequireAuth perm="assignments"><AssignPage /></RequireAuth>} />
             <Route path="subscriptions" element={<RequireAuth adminOnly><Subscriptions /></RequireAuth>} />
             <Route path="repairs" element={<Repairs />} />

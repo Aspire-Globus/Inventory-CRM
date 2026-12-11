@@ -72,7 +72,7 @@ function BulkReturn({ rows, onDone, onCancel }) {
   );
 }
 
-export default function Assignments() {
+export default function Assignments({ assignmentTabs } = {}) {
   const { can } = useAuth();
   const canAssign = can('assignments');
   const [status, setStatus] = useState(''); // All: shows Assigned, Transferred and Returned together
@@ -124,6 +124,7 @@ export default function Assignments() {
         )}
       </div>
       <section className={tw.card}>
+        {assignmentTabs}
         <div className={tw.cardHead}>
           <div className={tw.seg}>
             {[['', 'All'], ['Active', 'Currently Assigned'], ['Transferred', 'Transferred'], ['Returned', 'Returned']].map(([v, l]) => (

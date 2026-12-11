@@ -101,6 +101,7 @@ export default function Departments() {
                     actions={[
                       { label: 'Add employee', icon: 'users', onClick: () => setModal({ type: 'employee', dep: d }) },
                       { label: 'View employees', icon: 'search', onClick: () => navigate(`/employees?department=${d._id}`) },
+                      { label: 'View department inventory', icon: 'box', onClick: () => navigate(`/assignments?tab=department&department=${d._id}`) },
                       { label: 'Edit', icon: 'edit', onClick: () => setModal({ type: 'dep', dep: d }) },
                       canDelete && { label: 'Delete', icon: 'trash', danger: true, onClick: () => remove(d) },
                     ]}
