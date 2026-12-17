@@ -1,3 +1,4 @@
+import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import { Router } from 'express';
 import Department from '../models/Department.js';
 import Employee from '../models/Employee.js';
@@ -13,16 +14,18 @@ const router = Router();
 router.get(
   '/',
   asyncHandler(async (req, res) => {
-    const [departments, empCounts, itemCounts] = await Promise.all([
+    const [departments, empCounts, itemCounts, sharedCounts] = await Promise.all([
       Department.find().sort({ name: 1 }).lean(),
       Employee.aggregate([{ $group: { _id: '$department', count: { $sum: 1 } } }]),
       Assignment.aggregate([
         { $match: { status: { $nin: CLOSED } } },
         { $group: { _id: '$department', count: { $sum: { $subtract: ['$quantity', '$returnedQuantity'] } } } },
       ]),
+      DepartmentAssignment.aggregate([{ $match: {status:'Assigned'} }, { $group: {_id:'$department', count:{$sum:'$quantity'}} }]),
     ]);
     const emp = Object.fromEntries(empCounts.map((e) => [String(e._id), e.count]));
     const items = Object.fromEntries(itemCounts.map((e) => [String(e._id), e.count]));
+    for(const row of sharedCounts) items[String(row._id)]=(items[String(row._id)]||0)+row.count;
     const rows = departments.map((d) => ({ ...d, employeeCount: emp[String(d._id)] || 0, assignedItems: items[String(d._id)] || 0 }));
     const p = pageParams(req.query);
     res.json(p ? pageArray(rows, p) : rows);
@@ -67,6 +70,7 @@ router.delete(
   '/:id',
   asyncHandler(async (req, res) => {
     blockWhenCrm('Departments'); // managed in the CRM when the link is on
+    if (await DepartmentAssignment.exists({ department: req.params.id, status: 'Assigned' })) throw new HttpError(409, 'Return department inventory first');
     if (await Employee.exists({ department: req.params.id }))
       throw new HttpError(400, 'Move or remove employees in this department first');
     const dep = await Department.findById(req.params.id);

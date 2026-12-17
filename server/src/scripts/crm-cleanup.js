@@ -1,3 +1,4 @@
+import DepartmentAssignment from '../models/DepartmentAssignment.js';
 /* Remove the dummy / test employees and departments (everything that is NOT in the CRM).
 
    npm run crm:cleanup                       -> shows what would be removed (changes nothing)
@@ -60,7 +61,7 @@ async function main() {
   console.log(`Removed ${e.deletedCount} employee(s)`);
 
   // Departments that are not from the CRM and have nobody left
-  const used = await Employee.distinct('department');
+  const used = [...await Employee.distinct('department'), ...await DepartmentAssignment.distinct('department', { status: 'Assigned' })];
   const d = await Department.deleteMany({ source: { $ne: 'crm' }, _id: { $nin: used } });
   console.log(`Removed ${d.deletedCount} empty local department(s)`);
 

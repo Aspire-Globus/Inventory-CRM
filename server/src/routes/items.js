@@ -1,3 +1,4 @@
+import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import mongoose from 'mongoose';
 import { normalizeSerial, ensureSerialAvailable, serialConflict } from '../services/serials.js';
 import { Router } from 'express';
@@ -504,8 +505,8 @@ router.delete('/:id', requireAdmin, asyncHandler(async (req,res) => {
   await safeTrash(req, Item, 'Item', async (item, session) => {
     if (item.status !== 'Inactive')
       throw new HttpError(409, 'Mark this item Inactive before deleting it.');
-    if (item.assignedQuantity > 0 || await Assignment.exists({item:item._id, $or:[{status:{$nin:CLOSED}}, {$expr:{$gt:['$quantity',{$ifNull:['$returnedQuantity',0]}]}}]}).session(session))
-      throw new HttpError(409, 'This item is still assigned to employees. Return all units first.');
+    if (item.assignedQuantity > 0 || await DepartmentAssignment.exists({ item: item._id, status: 'Assigned' }).session(session) || await Assignment.exists({item:item._id, $or:[{status:{$nin:CLOSED}}, {$expr:{$gt:['$quantity',{$ifNull:['$returnedQuantity',0]}]}}]}).session(session))
+      throw new HttpError(409, 'This item is still assigned. Return all units first.');
     if ((item.outOfServiceQuantity || 0) > 0 || await Repair.exists({item:item._id,status:{$in:OPEN_REPAIR}}).session(session))
       throw new HttpError(409, 'This item has damaged stock or an open repair. Complete the repair workflow first.');
     // Keep the configuration and price for closed assignments even after the bin expires.

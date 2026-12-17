@@ -18,6 +18,7 @@ import { syncAssignments } from './services/stock.js';
 import employeeRoutes from './routes/employees.js';
 import departmentRoutes from './routes/departments.js';
 import assignmentRoutes from './routes/assignments.js';
+import departmentAssignmentRoutes from './routes/departmentAssignments.js';
 import repairRoutes from './routes/repairs.js';
 import searchRoutes from './routes/search.js';
 import crmRoutes from './routes/crm.js';
@@ -96,6 +97,7 @@ app.use('/api/categories', requireAuth, writePerm('inventory'), categoryRoutes);
 app.use('/api/employees', requireAuth, writePerm('employees'), employeeRoutes);
 app.use('/api/departments', requireAuth, writePerm('departments'), departmentRoutes);
 app.use('/api/assignments', requireAuth, writePerm('assignments'), assignmentRoutes);
+app.use('/api/department-assignments', requireAuth, writePerm('assignments'), departmentAssignmentRoutes);
 app.use('/api/repairs', requireAuth, writePerm('inventory'), repairRoutes);
 app.use('/api/search', requireAuth, searchRoutes); // global search (top bar)
 app.use('/api/crm', requireAuth, crmRoutes); // employees & departments from the CRM: status / sync / preview

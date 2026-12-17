@@ -1,3 +1,4 @@
+import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import Item, { AVAILABLE_EXPR } from '../models/Item.js';
 import Repair, { OPEN_REPAIR } from '../models/Repair.js';
 import Employee from '../models/Employee.js';
@@ -202,6 +203,7 @@ export async function syncAssignments() {
 
   const held = {};
   all.forEach((a) => (held[a.item] = (held[a.item] || 0) + Math.max(0, a.quantity - a.returnedQuantity)));
+  (await DepartmentAssignment.find({ status: 'Assigned' }, { item: 1, quantity: 1 }).lean()).forEach(a => { held[a.item] = (held[a.item] || 0) + a.quantity; });
   // Damaged + In repair units per item
   const broken = {};
   (await Repair.find({ status: { $in: OPEN_REPAIR } }, { item: 1, quantity: 1 }).lean()).forEach((r) => (broken[r.item] = (broken[r.item] || 0) + r.quantity));

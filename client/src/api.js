@@ -39,6 +39,11 @@ async function request(path, { method = 'GET', body, params } = {}) {
 }
 
 export const api = {
+  departmentAssignments: params => request('/department-assignments', { params }),
+  assignDepartment: body => request('/department-assignments', { method: 'POST', body }),
+  editDepartmentAssignment: (id, body) => request(`/department-assignments/${id}`, { method: 'PATCH', body }),
+  returnDepartmentAssignment: (id, body) => request(`/department-assignments/${id}/return`, { method: 'POST', body }),
+  transferDepartmentAssignment: (id, body) => request(`/department-assignments/${id}/transfer`, { method: 'POST', body }),
   gmailConnect: () => request('/subscriptions/gmail/connect',{method:'POST'}),
   gmailAccounts: () => request('/subscriptions/gmail/accounts'),
   gmailDetections: () => request('/subscriptions/gmail/detections'),

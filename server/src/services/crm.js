@@ -1,3 +1,4 @@
+import DepartmentAssignment from '../models/DepartmentAssignment.js';
 /* Employees and departments come from the CRM (crm.aspireglobus.com) — the CRM is the single source of truth.
    They are copied into this app's database ("synced") so assignments, reports, search and history keep working.
 
@@ -195,7 +196,7 @@ export async function syncFromCrm() {
     counts.deactivatedLocal = r.modifiedCount || 0;
 
     // CRM departments nobody belongs to any more (e.g. the old "Unassigned"): remove them
-    const used = await Employee.distinct('department');
+    const used = [...await Employee.distinct('department'), ...await DepartmentAssignment.distinct('department', { status: 'Assigned' })];
     const gone = await Department.deleteMany({ source: 'crm', _id: { $nin: [...used, ...deptCache.values()] } });
     counts.removedDepartments = gone.deletedCount || 0;
 
