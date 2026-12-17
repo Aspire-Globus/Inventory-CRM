@@ -93,7 +93,7 @@ export default function Departments() {
               <div className="flex items-center gap-3">
                 <div className="grid place-items-center w-[42px] h-[42px] rounded-lg bg-brand-soft text-brand"><Icon name="building" /></div>
                 <div className="flex-1 min-w-0">
-                  <h3 className="truncate"><Link to={`/assignments?tab=department&department=${encodeURIComponent(d._id)}`} aria-label={`View ${d.name} department inventory`} className="after:absolute after:inset-0 after:rounded-xl group-hover:text-brand">{d.name}</Link></h3>
+                  <h3 className="truncate"><Link to={`/assignments?department=${encodeURIComponent(d._id)}`} aria-label={`View ${d.name} department inventory`} className="after:absolute after:inset-0 after:rounded-xl group-hover:text-brand">{d.name}</Link></h3>
                   {/* no code line: CRM departments have no code (it was only made-up initials) */}
                 </div>
                 {canManage && (
@@ -101,7 +101,7 @@ export default function Departments() {
                     actions={[
                       { label: 'Add employee', icon: 'users', onClick: () => setModal({ type: 'employee', dep: d }) },
                       { label: 'View employees', icon: 'search', onClick: () => navigate(`/employees?department=${d._id}`) },
-                      { label: 'View department inventory', icon: 'box', onClick: () => navigate(`/assignments?tab=department&department=${d._id}`) },
+                      { label: 'View department inventory', icon: 'box', onClick: () => navigate(`/assignments?department=${encodeURIComponent(d._id)}`) },
                       { label: 'Edit', icon: 'edit', onClick: () => setModal({ type: 'dep', dep: d }) },
                       canDelete && { label: 'Delete', icon: 'trash', danger: true, onClick: () => remove(d) },
                     ]}
@@ -112,7 +112,7 @@ export default function Departments() {
               {d.description && <p className="text-muted">{d.description}</p>}
               <div className="flex gap-[18px] mt-4 pt-3.5 border-t border-line text-muted [&_strong]:text-ink [&_strong]:text-base [&_strong]:mr-1">
                 <Link className="relative z-10 hover:underline" to={`/employees?department=${encodeURIComponent(d._id)}`}><strong>{d.employeeCount}</strong> employees</Link>
-                <Link className="relative z-10 text-brand hover:underline" to={`/assignments?tab=department&department=${encodeURIComponent(d._id)}`}><strong>{d.assignedItems}</strong> items assigned</Link>
+                <Link className="relative z-10 text-brand hover:underline" to={`/assignments?department=${encodeURIComponent(d._id)}`}><strong>{d.assignedItems}</strong> items assigned</Link>
               </div>
             </div>
           ))}
