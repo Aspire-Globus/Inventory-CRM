@@ -71,31 +71,66 @@ function AssignmentForm({ mode, row, departments, initialDepartment, onClose, on
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024){e.target.value='';setError('Choose a PNG, JPEG or WebP photo up to 5 MB.');return;}
     setPhoto(file);setError('');
   };
-  const photoField=(label,required=false)=><Field label={label} required={required} hint="PNG, JPEG or WebP, up to 5 MB"><input type="file" accept="image/png,image/jpeg,image/webp" required={required} onChange={photoChange}/>{photo&&<small className="text-muted">{photo.name}</small>}</Field>;
-  return <Modal title={{add:'Assign item to department',edit:'Edit department assignment',transfer:'Transfer to department',return:'Return / report item'}[mode]} onClose={() => { if (!saving&&!stockBusy) onClose(); }}>
-    <form onSubmit={submit} className={tw.form}>
-      {row && <div className={tw.infoBox}><strong>{row.assignedItemName||row.itemName}</strong><div>{row.departmentName} · {row.serialNumber}</div></div>}
-      {(mode === 'add' || mode === 'transfer') && <Field label={mode === 'transfer' ? 'Destination department' : 'Department'} required><SearchSelect required value={form.departmentId} onChange={v => set('departmentId', v)} options={departments.filter(d => mode !== 'transfer' || d._id !== row.department).map(d => ({value:d._id,label:d.name}))} placeholder="Search departments…" /></Field>}
-      {mode === 'add' && <>
-        <Field label="Inventory item" required><SearchSelect required loading={loading} disabled={stockBusy||saving} value={form.itemId} onChange={selectItem} options={items.map(i=>({value:i._id,label:i.name,sub:`${i.category} · ${i.availableQuantity} available`}))} placeholder="Search inventory…"/></Field>
-        {item&&<div className={tw.infoBox}><div className="flex flex-wrap justify-between items-center gap-2"><span><strong>{item.availableQuantity}</strong> available · Unit price: {item.unitPrice==null?'—':`₹${Number(item.unitPrice).toFixed(2)}`}</span>{can('inventory')&&<button type="button" className={tw.btnSm} onClick={()=>{setShowStock(v=>!v);setStockQty(String(shortage||1));}} disabled={stockBusy||saving}>+ Increase Stock</button>}</div>
-        {shortage>0&&<p className="text-danger text-sm mt-2">Insufficient stock — add {shortage} more actual unit(s) or reduce quantity.</p>}
-        {(showStock||shortage>0)&&can('inventory')&&<div className="flex flex-wrap items-end gap-2 mt-3"><label className="flex-1 text-sm min-w-32">Stock to add<input type="number" min="1" max="100000" step="1" value={stockQty||shortage||1} onChange={e=>setStockQty(e.target.value)} disabled={stockBusy||saving}/></label><button type="button" className={tw.btnPrimary} onClick={increaseStock} disabled={stockBusy||saving}>{stockBusy?'Adding…':'Add Stock'}</button><p className="text-xs text-muted w-full">Add Stock records actual newly available units immediately.</p></div>}
-        </div>}
-        <Field label="Quantity" required><input type="number" required min="1" max={MAX_QUANTITY} step="1" value={form.quantity} onChange={e=>changeQuantity(e.target.value)}/></Field>
+  const photoField=(label,required=false)=><Field label={label} required={required} hint="JPG, PNG or WebP · Max 5 MB"><input type="file" accept="image/png,image/jpeg,image/webp" required={required} onChange={photoChange} className="!h-auto !py-2 file:mr-2 file:rounded-md file:border-0 file:bg-brand-soft file:px-3 file:py-1 file:text-brand file:font-medium cursor-pointer"/></Field>;
+  const departmentField=<Field label={mode==='transfer'?'Destination department':'Department'} required><SearchSelect required value={form.departmentId} onChange={v=>set('departmentId',v)} options={departments.filter(d=>mode!=='transfer'||d._id!==row.department).map(d=>({value:d._id,label:d.name}))} placeholder="Search departments…"/></Field>;
+  const nameField=<Field label="Assigned item name" required><input required maxLength={200} value={form.assignedItemName} onChange={e=>set('assignedItemName',e.target.value)} placeholder="Enter item name"/></Field>;
+  const issueField=<Field label="Issue date" required><input type="date" required value={form.issueDate} min={row?dateValue(row.issueDate):undefined} max={today()} onChange={e=>set('issueDate',e.target.value)}/></Field>;
+  const locationField=<Field label="Assigned location"><input value={form.location} onChange={e=>set('location',e.target.value)} placeholder="Common area, meeting room…"/></Field>;
+  const notesField=<Field label="Notes (optional)"><textarea rows={2} value={form.notes} onChange={e=>set('notes',e.target.value)} placeholder="Additional details"/></Field>;
+  const serialInput=(serial,i)=><input required maxLength={200} placeholder="Serial number or N/A" value={serial} onChange={e=>setSerials(old=>old.map((v,j)=>j===i?e.target.value:v))}/>;
+  return <Modal width={mode==='add'?820:640} title={{add:'Assign item to department',edit:'Edit department assignment',transfer:'Transfer to department',return:'Return / report item'}[mode]} onClose={()=>{if(!saving&&!stockBusy)onClose();}}>
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      {row&&<div className="rounded-lg border border-line bg-paper px-3 py-2.5"><strong>{row.assignedItemName||row.itemName}</strong><div className="text-xs text-muted">{row.departmentName} · {row.serialNumber}</div></div>}
+      {mode==='add'&&<>
+        <section className="rounded-xl border border-line p-4 space-y-3">
+          <h4 className="font-semibold text-sm">Inventory details</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+            {departmentField}
+            <Field label="Inventory item" required><SearchSelect required loading={loading} disabled={stockBusy||saving} value={form.itemId} onChange={selectItem} options={items.map(i=>({value:i._id,label:i.name,sub:`${i.category} · ${i.availableQuantity} available`}))} placeholder="Search inventory…"/></Field>
+            {nameField}
+            <Field label="Quantity" required><input type="number" required min="1" max={MAX_QUANTITY} step="1" value={form.quantity} onChange={e=>changeQuantity(e.target.value)}/></Field>
+          </div>
+          {item&&<div className={`rounded-lg border p-3 ${shortage>0?'border-danger/20 bg-danger-soft':'border-line bg-paper'}`}>
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-5 flex-wrap">
+                <div><div className="text-xs text-muted">Available stock</div><strong className={`text-lg ${shortage>0?'text-danger':'text-brand'}`}>{item.availableQuantity}</strong></div>
+                <div className="border-l border-line pl-5"><div className="text-xs text-muted">Unit price</div><strong>{item.unitPrice==null?'—':`₹${Number(item.unitPrice).toFixed(2)}`}</strong></div>
+              </div>
+              {can('inventory')&&shortage===0&&<button type="button" className={tw.btnSm} onClick={()=>{setShowStock(v=>!v);setStockQty('1');}} disabled={stockBusy||saving}>{showStock?'Cancel stock addition':'+ Increase stock'}</button>}
+            </div>
+            {shortage>0&&<p className="text-danger text-sm mt-2">{shortage} more unit{shortage===1?'':'s'} required.</p>}
+            {(showStock||shortage>0)&&can('inventory')&&<div className="mt-3 border-t border-line pt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
+                <Field label="Stock to add"><input type="number" min="1" max="100000" step="1" value={stockQty||shortage||1} onChange={e=>setStockQty(e.target.value)} disabled={stockBusy||saving}/></Field>
+                <button type="button" className={tw.btnPrimary} onClick={increaseStock} disabled={stockBusy||saving}>{stockBusy?'Adding…':'Add stock'}</button>
+              </div>
+              <p className="mt-2 text-xs text-muted">Adds actual units to inventory immediately.</p>
+            </div>}
+          </div>}
+        </section>
+        <section className="rounded-xl border border-line p-4 space-y-3">
+          <h4 className="font-semibold text-sm">Assignment details</h4>
+          {validQty&&(qty===1?
+            <Field label="Serial Number" required hint="Use N/A if there is no serial number.">{serialInput(serials[0]||'',0)}</Field>:
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold text-sm">Serial numbers <span className="text-danger">*</span></span><button type="button" className={tw.btnSm} onClick={()=>setSerials(Array(qty).fill('N/A'))}>Use N/A for all</button></div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{serials.map((serial,i)=><Field key={i} label={`Unit ${i+1}`}>{serialInput(serial,i)}</Field>)}</div>
+              <p className="text-xs text-muted">Enter one serial per unit. N/A may be reused.</p>
+            </div>)}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">{issueField}{locationField}{photoField('Item photo')}{notesField}</div>
+        </section>
       </>}
-      {(mode==='add'||mode==='edit')&&<Field label="Assigned item name" required hint="Defaults to the inventory name. Customize the assignment label without renaming inventory."><input required maxLength={200} value={form.assignedItemName} onChange={e=>set('assignedItemName',e.target.value)}/></Field>}
-      {mode==='add'&&validQty&&<div className="space-y-2"><div className="flex items-center justify-between"><span className="font-medium text-sm">Serial numbers *</span>{qty>1&&<button type="button" className={tw.btnSm} onClick={()=>setSerials(Array(qty).fill('N/A'))}>Use N/A for all</button>}</div>{serials.map((serial,i)=><Field key={i} label={qty===1?'Serial Number':`Unit ${i+1}`} required><input required maxLength={200} placeholder="Serial number or N/A" value={serial} onChange={e=>setSerials(old=>old.map((v,j)=>j===i?e.target.value:v))}/></Field>)}<small className="text-muted">One serial per physical unit. N/A may be reused. Each unit will appear separately in the assignment list.</small></div>}
-      {mode==='edit'&&<Field label="Serial Number" required hint="Use N/A if the unit has no serial number."><input required maxLength={200} value={form.serialNumber} onChange={e=>set('serialNumber',e.target.value)}/></Field>}
-      {(mode === 'add' || mode === 'transfer') && <Field label="Issue date" required><input type="date" required value={form.issueDate} min={row ? dateValue(row.issueDate) : undefined} max={today()} onChange={e => set('issueDate',e.target.value)} /></Field>}
-      {mode !== 'return' && <Field label="Assigned location"><input value={form.location} onChange={e => set('location',e.target.value)} placeholder="Common area, meeting room…" /></Field>}
-      {(mode==='add'||mode==='edit')&&<>{mode==='edit'&&row.photo&&<a href={row.photo} target="_blank" rel="noreferrer" className="text-brand">View current item photo</a>}{photoField('Item photo')}</>}
-      {mode === 'return' && <><Field label="Return date" required><input type="date" required min={dateValue(row.issueDate)} max={today()} value={form.returnDate} onChange={e => set('returnDate',e.target.value)} /></Field><Field label="Condition" required><select value={form.condition} onChange={e => {set('condition',e.target.value);setPhoto(null);}}><option>Good</option><option>Damaged</option><option>Lost</option></select></Field>{form.condition === 'Damaged' && photoField('Damage photo',true)}</>}
-      <Field label="Notes"><textarea rows={3} value={form.notes} onChange={e => set('notes',e.target.value)} /></Field>
-      {error && <p role="alert" className="text-danger text-sm">{error}</p>}
-      <div className={tw.formActions}><button type="button" className={tw.btn} disabled={saving||stockBusy} onClick={onClose}>Cancel</button><button className={tw.btnPrimary} disabled={saving || stockBusy || loading || (mode==='add'&&(!item||!validQty||shortage>0)) || (mode === 'return' && form.condition === 'Damaged' && !photo)}>{saving ? 'Saving…' : mode === 'add' ? 'Assign Item' : mode === 'edit' ? 'Save Changes' : mode === 'transfer' ? 'Transfer Item' : 'Confirm Return'}</button></div>
+      {mode==='edit'&&<><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{nameField}<Field label="Serial Number" required hint="Use N/A if there is no serial number."><input required maxLength={200} value={form.serialNumber} onChange={e=>set('serialNumber',e.target.value)}/></Field>{locationField}{photoField('Item photo')}</div>{row.photo&&<a href={row.photo} target="_blank" rel="noreferrer" className="text-brand">View current item photo</a>}{notesField}</>}
+      {mode==='transfer'&&<>{departmentField}<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{issueField}{locationField}</div>{notesField}</>}
+      {mode==='return'&&<><div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><Field label="Return date" required><input type="date" required min={dateValue(row.issueDate)} max={today()} value={form.returnDate} onChange={e=>set('returnDate',e.target.value)}/></Field><Field label="Condition" required><select value={form.condition} onChange={e=>{set('condition',e.target.value);setPhoto(null);}}><option>Good</option><option>Damaged</option><option>Lost</option></select></Field></div>{form.condition==='Damaged'&&photoField('Damage photo',true)}{notesField}</>}
+      {error&&<p role="alert" className="text-danger text-sm">{error}</p>}
+      <div className="sticky bottom-0 z-10 flex justify-end gap-2 border-t border-line bg-white py-3 -mb-3">
+        <button type="button" className={tw.btn} disabled={saving||stockBusy} onClick={onClose}>Cancel</button>
+        <button className={tw.btnPrimary} disabled={saving||stockBusy||loading||(mode==='add'&&(!item||!validQty||shortage>0))||(mode==='return'&&form.condition==='Damaged'&&!photo)}>{saving?'Saving…':mode==='add'?'Assign Item':mode==='edit'?'Save Changes':mode==='transfer'?'Transfer Item':'Confirm Return'}</button>
+      </div>
     </form>
   </Modal>;
+
 }
 
 export default function DepartmentAssignments({ assignmentTabs } = {}) {
