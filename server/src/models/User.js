@@ -3,7 +3,8 @@ import bcrypt from 'bcryptjs';
 
 import {canViewSubscriptions} from '../services/subscriptionAccess.js';
 import { isScoped, ticketPermissionsFor, TICKET_PERMISSION_KEYS, canReceiveNotifications } from '../services/ticketAccess.js';
-export const ROLES = ['Admin', 'Staff', 'Manager', 'Department User'];
+import { STORED_ROLES } from '../services/userRoles.js';
+export const ROLES = STORED_ROLES;
 
 // What a Staff user can be allowed to do. Administrators always have everything.
 export const PERMISSIONS = {

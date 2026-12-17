@@ -81,8 +81,10 @@ function UserForm({ initial, onSaved, onCancel }) {
           <select value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value,raiseTickets:false}))} disabled={!isAdmin && (initial?.role === 'Admin'||scoped||initial?.ticketHandler)}>
             {(isAdmin || initial?.role === 'Admin') && <option value="Admin">Administrator</option>}
             <option value="Staff">Staff</option>
-            {(isAdmin||scoped)&&<><option value="Manager">Manager</option><option value="Department User">Department User</option></>}
+            {(isAdmin||scoped)&&<option value="Manager">Manager</option>}
+            {form.role==='Department User'&&initial?.role==='Department User'&&<option value="Department User" disabled>Existing role (retired)</option>}
           </select>
+          {form.role==='Department User'&&<small className="text-muted">This existing account keeps its restricted access until you choose a different role.</small>}
         </Field>
         <Field label="Status">
           <select value={form.status} onChange={set('status')}>

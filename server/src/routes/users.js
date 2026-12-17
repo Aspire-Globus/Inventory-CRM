@@ -2,7 +2,8 @@ import mongoose from 'mongoose';
 import Department from '../models/Department.js';
 import { isScoped,isTicketHandler,canTicket,ticketSettingsForAdminSave } from '../services/ticketAccess.js';
 import { Router } from 'express';
-import User, { ROLES, PERMISSIONS, ALL_PERMISSIONS } from '../models/User.js';
+import { canAssignRole } from '../services/userRoles.js';
+import User, { PERMISSIONS, ALL_PERMISSIONS } from '../models/User.js';
 import { asyncHandler, HttpError, pageParams, paged, pageArray } from '../utils/http.js';
 import { diff, moveToTrash, notify } from '../services/audit.js';
 
@@ -58,7 +59,7 @@ router.post(
     guardAdminChanges(req, { newRole: role });
     const permissions = cleanPerms(req.body.permissions);
     if (!password || String(password).length < 6) throw new HttpError(400, 'Password must be at least 6 characters');
-    if (role && !ROLES.includes(role)) throw new HttpError(400, 'Invalid role');
+    if (role !== undefined && !canAssignRole(role)) throw new HttpError(400, 'Select Administrator, Staff or Manager');
     const scope = await scopeFields(req, role || 'Staff');
     const user = await User.create({ name, email, password, role, phone, designation, status, ...scope, ...(permissions && { permissions }) });
     await notify(req, {
@@ -77,6 +78,7 @@ router.put(
     if (!user) throw new HttpError(404, 'User not found');
     const { name, email, role, status, phone, designation, password } = req.body;
     guardAdminChanges(req, { targetRole: user.role, newRole: role });
+    if (role !== undefined && !canAssignRole(role, user.role)) throw new HttpError(400, 'Select Administrator, Staff or Manager');
     const permissions = cleanPerms(req.body.permissions);
     const isSelf = String(user._id) === String(req.user._id);
     const before = user.toObject();
