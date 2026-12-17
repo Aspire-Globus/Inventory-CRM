@@ -6,7 +6,7 @@ import { asyncHandler, pageParams, paged, pageArray } from '../utils/http.js';
 // Mounted behind requireAuth + requirePerm(...)
 const router = Router();
 // Subscription activity is confidential to administrators.
-const visibility = (req) => req.user.role === 'Admin' ? {} : {
+const visibility = (req) => req.user.role === 'Admin' ? { $nor: [{ action: 'subscription_renewal', entity: 'Subscription', 'meta.estimated': true }] } : {
   $nor: [{ entity: 'Subscription' }, { action: 'subscription_renewal' }, { 'meta.link': '/subscriptions' }],
 };
 

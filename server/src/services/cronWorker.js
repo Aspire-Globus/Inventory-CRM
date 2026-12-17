@@ -2,7 +2,6 @@ import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { runDueGmailSync } from './gmailService.js';
 import { checkSubscriptionReminders } from './subscriptionReminders.js';
 export async function runCron(){
  // Host-provided variables take priority. Fall back to existing project env files.
@@ -17,8 +16,6 @@ export async function runCron(){
   if(!acquired){console.log('[cron] previous job still running');return;}
   console.log('[cron] started');
   try{const n=await checkSubscriptionReminders();console.log('[cron] renewal candidates',n);}catch{console.error('[cron] reminder check failed');process.exitCode=1;}
-  try{await runDueGmailSync();}catch{console.error('[cron] Gmail worker failed');process.exitCode=1;}
-  try{await checkSubscriptionReminders();}catch{console.error('[cron] final reminder check failed');process.exitCode=1;}
   console.log('[cron] finished');
  }catch{console.error('[cron] startup failed; check MongoDB configuration and connection');process.exitCode=1;}
  finally{try{if(acquired)await locks.deleteOne({_id:'gmail-renewal-cron',owner});}finally{await mongoose.disconnect();}}

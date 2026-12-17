@@ -3,8 +3,8 @@ import Icon from './Icons.jsx';
 import {tw} from './tw.js';
 export const emptyFilters={search:'',provider:'',email:'',cycle:'',status:'',range:'',from:'',to:''};
 export function matchesSubscription(row,f,dateField,emailField){
- const account=row[emailField]||(emailField==='purchasingEmail'&&!row.forwarded?row.email:'');
- const text=[row.email,account,row.name,row.plan,row.subject,row[emailField],row.department,row.phoneNumber,row.invoiceNumber].filter(Boolean).join(' ').toLowerCase();
+ const account=row[emailField];
+ const text=[account,row.name,row.plan,row.department,row.phoneNumber].filter(Boolean).join(' ').toLowerCase();
  if(f.search&&!text.includes(f.search.trim().toLowerCase())||f.provider&&row.name!==f.provider||f.email&&account!==f.email||f.status&&row.status!==f.status||f.cycle&&String(row.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[row.cycle]||row.cycle||'missing')!==f.cycle)return false;
  if(!f.range)return true;
  const date=String(row[dateField]||'').slice(0,10); if(!date)return false;
@@ -14,8 +14,8 @@ export function matchesSubscription(row,f,dateField,emailField){
 const dateRanges=[['','All dates'],['1','1 month'],['2','2 months'],['3','3 months'],['6','6 months'],['12','12 months'],['custom','Custom range']];
 const control={border:'1px solid #d5ddda',background:'#fff',borderRadius:8,minHeight:40,padding:'8px 12px',width:'100%',minWidth:0};
 const cycleValue=r=>String(r.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[r.cycle]||r.cycle||'missing'); 
-const cycleLabel=v=>v==='missing'||v==='Unknown'?'Not detected':/^\d+$/.test(v)?`${v} ${v==='1'?'month':'months'}`:v;
-export default function SubscriptionFilters({rows,filters:f,onChange,emailField='email',dateLabel='Received date',saved=false}){
+const cycleLabel=v=>v==='missing'||v==='Unknown'?'Not specified':/^\d+$/.test(v)?`${v} ${v==='1'?'month':'months'}`:v;
+export default function SubscriptionFilters({rows,filters:f,onChange,emailField='email',dateLabel='Purchase date',saved=false}){
  const set=(k,v)=>onChange({...f,[k]:v});
  const opts=k=>[...new Set(rows.map(r=>r[k]).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b)));
  const cycles=[...new Set(rows.map(cycleValue))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));

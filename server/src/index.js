@@ -10,8 +10,6 @@ import { fileURLToPath } from 'node:url';
 
 import itemRoutes from './routes/items.js';
 import { startSubscriptionReminders } from './services/subscriptionReminders.js';
-import gmailRoutes from './routes/gmail.js';
-import { startGmailSync } from './services/gmailService.js';
 import subscriptionRoutes from './routes/subscriptions.js';
 import categoryRoutes, { ensureCategories } from './routes/categories.js';
 import { syncAssignments } from './services/stock.js';
@@ -90,7 +88,6 @@ app.use('/api/auth', authRoutes); // login is public; /me routes check the token
 // Staff + Admin: full access to inventory, employees, departments, assignments (deletes go to the Recycle Bin).
 // Admin only: users, Recycle Bin (restore / permanent delete) and change notifications.
 // Permissions are set per user on the Users page (Administrators always have all of them).
-app.use('/api/subscriptions/gmail', gmailRoutes);
 app.use('/api/subscriptions', requireAuth, requirePerm('subscriptions'), subscriptionRoutes);
 app.use('/api/items', requireAuth, writePerm('inventory'), itemRoutes);
 app.use('/api/categories', requireAuth, writePerm('inventory'), categoryRoutes);
@@ -172,11 +169,10 @@ mongoose
     await ensureAdmin();
     await ensureCategories();
     await syncAssignments();
-    if (process.env.GMAIL_CRON_MODE === '0') {
-      startGmailSync();
+    if ((process.env.SUBSCRIPTION_CRON_MODE ?? process.env.GMAIL_CRON_MODE) === '0') {
       startSubscriptionReminders();
     } else {
-      console.log('[scheduler] Gmail and renewal jobs use scripts/cron.js');
+      console.log('[scheduler] Subscription renewals use scripts/cron.js');
     }
     startCrmSync(); // employees & departments from the CRM (when CRM_BASE_URL + SERVICE_API_KEY are set)
     await migrateInlinePictures().catch((err) => console.warn('Picture clean-up skipped:', err.message));
