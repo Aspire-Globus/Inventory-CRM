@@ -6,7 +6,7 @@ import { Modal, useAsync, useToast } from '../components/ui.jsx';
 import { tw } from '../components/tw.js';
 import SubscriptionBadge from '../components/SubscriptionBadge.jsx';
 import SubscriptionStatusTabs from '../components/SubscriptionStatusTabs.jsx';
-import {renewalState,statusTabs} from '../components/activeBilling.mjs';
+import {renewalState,statusTabs,defaultSubscriptionTab,matchesSubscriptionTab} from '../components/activeBilling.mjs';
 import Icon from '../components/Icons.jsx';
 import SearchSelect from '../components/SearchSelect.jsx';
 import SubscriptionFilters,{emptyFilters,matchesSubscription} from '../components/SubscriptionFilters.jsx';
@@ -56,13 +56,13 @@ function Form({initial,onClose,onSaved}) {
 }
 export default function Subscriptions() {
   const {isAdmin}=useAuth(); const toast=useToast(); const {data,loading,error,reload}=useAsync(api.subscriptions);
-  const [savedStatus,setSavedStatus]=useState('all');
+  const [savedStatus,setSavedStatus]=useState(defaultSubscriptionTab);
   const [filters,setFilters]=useState(emptyFilters); const [modal,setModal]=useState(null); const [busy,setBusy]=useState(false);
   const [page,setPage]=useState(1),[size,setSize]=useState(10);
   useEffect(()=>{const t=setInterval(reload,60000);return()=>clearInterval(t);},[reload]);
   const all=data||[]; const today=new Date(Date.now()+330*60000).toISOString().slice(0,10); const end=new Date(Date.parse(today+'T00:00:00Z')+5*86400000).toISOString().slice(0,10);
-  const statusCounts=Object.fromEntries(statusTabs.map(([key])=>[key,all.filter(x=>key==='all'||renewalState(x,today)===key).length]));
-  const selectedSaved=all.filter(x=>savedStatus==='all'||renewalState(x,today)===savedStatus);
+  const statusCounts=Object.fromEntries(statusTabs.map(([key])=>[key,all.filter(x=>matchesSubscriptionTab(x,key,today)).length]));
+  const selectedSaved=all.filter(x=>matchesSubscriptionTab(x,savedStatus,today));
   const rows=selectedSaved.filter(x=>matchesSubscription(x,filters,'purchaseDate','accountEmail'));
   const pages=Math.max(1,Math.ceil(rows.length/size)),current=Math.min(page,pages);
   async function remove(x){if(busy||!confirm(`Move ${x.name} to Recycle Bin? This does not cancel the actual membership.`))return;setBusy(true);try{await api.deleteSubscription(x._id);toast('Subscription moved to Recycle Bin');reload();}catch(e){toast(e.message,'error');}finally{setBusy(false);}}
@@ -70,6 +70,6 @@ export default function Subscriptions() {
     <RenewalAlerts saved={all}/>
     <section className={tw.card}><div className={tw.cardHead}><h2>Saved subscriptions</h2><p className="text-muted text-sm">{isAdmin?'Manage your saved subscriptions and memberships.':'View saved subscriptions and memberships.'}</p></div><SubscriptionStatusTabs saved value={savedStatus} counts={statusCounts} onChange={v=>{setSavedStatus(v);setPage(1)}}/><SubscriptionFilters rows={selectedSaved} filters={filters} onChange={f=>{setFilters(f);setPage(1)}} emailField="accountEmail" dateLabel="Purchase date" saved/>
     {loading?<p className="p-4">Loading…</p>:error?<p className="p-4 text-danger">{error.message}</p>:!rows.length?<p className="p-6 text-muted">No saved subscriptions match.</p>:<div className={tw.tableWrap}><table className={tw.table}><thead><tr>{['Tool / Plan','Account','Phone number','Department','Amount','Cycle','Seats','Payment renewal','Next renewal','Status',...(isAdmin?['Action']:[])].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{rows.slice((current-1)*size,current*size).map(x=><tr key={x._id}><td><strong>{x.name}</strong><div className="text-muted text-xs">{x.plan}</div></td><td>{x.accountEmail||'—'}</td><td>{x.phoneNumber||'—'}</td><td>{x.department||'—'}</td><td>{fmt(x.amount,x.currency)}</td><td>{x.cycle==='Custom'&&x.billingMonths?`Every ${x.billingMonths} months`:x.cycle}</td><td>{x.seats}</td><td>{x.cycle==='Lifetime'?'Not applicable':x.autoRenew===true?'Automatic':x.autoRenew===false?'Manual':'Not specified'}</td><td>{x.renewalDate?dateOnly(x.renewalDate).split('-').reverse().join('-'):'—'}{x.status==='Active'&&x.renewalDate&&dateOnly(x.renewalDate)<=end&&<div className="text-warn text-xs">{dateOnly(x.renewalDate)<today?'Overdue':`${Math.round((Date.parse(dateOnly(x.renewalDate))-Date.parse(today))/86400000)} days remaining`}</div>}</td><td><SubscriptionBadge state={x.status==='Cancelled'?'cancelled':renewalState(x,today)}/></td>{isAdmin&&<td><div className="flex gap-2"><button className={tw.btnSm} onClick={()=>setModal({initial:x})}>Edit</button><button disabled={busy} className={tw.btnSmDanger} onClick={()=>remove(x)}>Delete</button></div></td>}</tr>)}</tbody></table></div>}<div className="flex flex-wrap items-center justify-end gap-2 p-3"><span className="text-sm text-muted">{rows.length} results · Page {current} of {pages}</span><select aria-label="Rows per page" value={size} onChange={e=>{setSize(Number(e.target.value));setPage(1)}}>{[10,25,50].map(n=><option key={n}>{n}</option>)}</select><button className={tw.btnSm} disabled={current===1} onClick={()=>setPage(current-1)}>Previous</button><button className={tw.btnSm} disabled={current===pages} onClick={()=>setPage(current+1)}>Next</button></div></section>
-    {isAdmin&&modal&&<Modal title={modal.initial?'Edit Subscription':'Add Subscription'} onClose={()=>setModal(null)} width={760}><Form initial={modal.initial} onClose={()=>setModal(null)} onSaved={()=>{setSavedStatus('all');setPage(1);setModal(null);toast('Subscription saved');reload();}}/></Modal>}
+    {isAdmin&&modal&&<Modal title={modal.initial?'Edit Subscription':'Add Subscription'} onClose={()=>setModal(null)} width={760}><Form initial={modal.initial} onClose={()=>setModal(null)} onSaved={()=>{setPage(1);setModal(null);toast('Subscription saved');reload();}}/></Modal>}
   </>;
 }

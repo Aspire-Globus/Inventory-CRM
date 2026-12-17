@@ -1,17 +1,14 @@
 import SearchSelect from './SearchSelect.jsx';
 import Icon from './Icons.jsx';
 import {tw} from './tw.js';
+import {purchaseDateRanges,matchesPurchaseDate} from './activeBilling.mjs';
 export const emptyFilters={search:'',provider:'',email:'',cycle:'',status:'',range:'',from:'',to:''};
 export function matchesSubscription(row,f,dateField,emailField){
  const account=row[emailField];
  const text=[account,row.name,row.plan,row.department,row.phoneNumber].filter(Boolean).join(' ').toLowerCase();
  if(f.search&&!text.includes(f.search.trim().toLowerCase())||f.provider&&row.name!==f.provider||f.email&&account!==f.email||f.status&&row.status!==f.status||f.cycle&&String(row.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[row.cycle]||row.cycle||'missing')!==f.cycle)return false;
- if(!f.range)return true;
- const date=String(row[dateField]||'').slice(0,10); if(!date)return false;
- if(f.range==='custom')return (!f.from||date>=f.from)&&(!f.to||date<=f.to)&&(!f.from||!f.to||f.from<=f.to);
- const today=new Date(Date.now()+330*60000).toISOString().slice(0,10);const start=new Date(today+'T00:00:00Z');const day=start.getUTCDate();start.setUTCDate(1);start.setUTCMonth(start.getUTCMonth()-Number(f.range));const last=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,0)).getUTCDate();start.setUTCDate(Math.min(day,last));return date>=start.toISOString().slice(0,10)&&date<=today;
+ return matchesPurchaseDate(row[dateField],f);
 }
-const dateRanges=[['','All dates'],['1','1 month'],['2','2 months'],['3','3 months'],['6','6 months'],['12','12 months'],['custom','Custom range']];
 const control={border:'1px solid #d5ddda',background:'#fff',borderRadius:8,minHeight:40,padding:'8px 12px',width:'100%',minWidth:0};
 const cycleValue=r=>String(r.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[r.cycle]||r.cycle||'missing'); 
 const cycleLabel=v=>v==='missing'||v==='Unknown'?'Not specified':/^\d+$/.test(v)?`${v} ${v==='1'?'month':'months'}`:v;
@@ -37,7 +34,7 @@ export default function SubscriptionFilters({rows,filters:f,onChange,emailField=
   <div className="space-y-2">
    <div className="text-xs font-medium text-muted">{dateLabel}</div>
    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={dateLabel}>
-    {dateRanges.map(([value,label])=><button key={value} type="button" aria-pressed={f.range===value} title={value&&value!=='custom'?`Last ${label}`:label} onClick={()=>onChange({...f,range:value,from:value==='custom'?f.from:'',to:value==='custom'?f.to:''})} className={`inline-flex items-center h-9 px-3 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${f.range===value?'!bg-[#E6F2EF] !border-brand !text-brand':'bg-white border-[#D3D9D5] text-muted hover:bg-paper'}`}>{label}</button>)}
+    {purchaseDateRanges.map(([value,label])=><button key={value} type="button" aria-pressed={f.range===value} title={label} onClick={()=>onChange({...f,range:value,from:value==='custom'?f.from:'',to:value==='custom'?f.to:''})} className={`inline-flex items-center h-9 px-3 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${f.range===value?'!bg-[#E6F2EF] !border-brand !text-brand':'bg-white border-[#D3D9D5] text-muted hover:bg-paper'}`}>{label}</button>)}
    </div>
    {f.range==='custom'&&<div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-[560px]">
     <label className="text-xs text-muted">From date<input style={control} type="date" max={f.to||undefined} value={f.from} onChange={e=>set('from',e.target.value)}/></label>
