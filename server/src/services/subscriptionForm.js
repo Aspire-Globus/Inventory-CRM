@@ -9,10 +9,13 @@ const dateValue = (value,label) => {
   return parsed;
 };
 export async function validateSubscription(data, departmentExists) {
-  for(const [key,label] of Object.entries({name:'Software / Tool',plan:'Membership plan',accountEmail:'Registered email',phoneNumber:'Phone number',department:'Department',notes:'Notes'})){
+  for(const [key,label] of Object.entries({name:'Software / Tool',plan:'Membership plan',accountEmail:'Registered email',phoneNumber:'Phone number',department:'Department'})){
     if(typeof data[key]!=='string'||!data[key].trim()) bad(label+' is required');
     data[key]=data[key].trim();
   }
+  if(data.notes == null) data.notes='';
+  if(typeof data.notes!=='string'||data.notes.length>4000) bad('Notes must be text of up to 4000 characters');
+  data.notes=data.notes.trim();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.accountEmail)) bad('Enter a valid registered email');
   const digits=data.phoneNumber.replace(/\D/g,'');
   if(!/^\+?[0-9 ()-]+$/.test(data.phoneNumber)||digits.length<7||digits.length>15||data.phoneNumber.length>32) bad('Enter a valid phone number (7–15 digits)');

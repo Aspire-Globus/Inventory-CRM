@@ -26,7 +26,7 @@ function Form({initial,onClose,onSaved}) {
     e.preventDefault(); if(busy)return; setError('');
     if(!departmentOptions.some(d=>d.value===form.department)){setError('Please select a department from the CRM list.');return;}
     if(!['true','false'].includes(form.autoRenew)){setError('Select whether payment renews automatically.');return;}
-    if(!['name','plan','accountEmail','phoneNumber','notes'].every(k=>String(form[k]??'').trim())){setError('Complete all required fields.');return;}
+    if(!['name','plan','accountEmail','phoneNumber'].every(k=>String(form[k]??'').trim())){setError('Complete all required fields.');return;}
     if(form.cycle!=='Lifetime'&&(!form.renewalDate||form.renewalDate<form.purchaseDate)){setError('Enter a renewal date on or after the purchase date.');return;}
     const digits=String(form.phoneNumber).replace(/\D/g,'');
     if(!/^\+?[0-9 ()-]+$/.test(form.phoneNumber.trim())||digits.length<7||digits.length>15){setError('Enter a valid phone number (7–15 digits, including country code if applicable).');return;}
@@ -49,7 +49,7 @@ function Form({initial,onClose,onSaved}) {
       <select style={formControl} required value={form.autoRenew} onChange={e=>set('autoRenew',e.target.value)} disabled={form.cycle==='Lifetime'}><option value="">Select renewal method</option><option value="true">Automatic renewal</option><option value="false">Manual renewal / No auto-renewal</option></select></label>
     </div></section>
 
-    <label className="flex flex-col gap-1.5 text-sm">Notes *<textarea required maxLength={4000} placeholder="Enter notes, or N/A if none" style={formControl} rows={3} value={form.notes} onChange={e=>set('notes',e.target.value)}/></label>
+    <label className="flex flex-col gap-1.5 text-sm">Notes (optional)<textarea maxLength={4000} placeholder="Enter notes (optional)" style={formControl} rows={3} value={form.notes} onChange={e=>set('notes',e.target.value)}/></label>
     {error && <p className="text-danger" role="alert">{error}</p>}
     <div className="flex justify-end gap-2"><button type="button" className={tw.btn} onClick={onClose}>Cancel</button><button disabled={busy||departmentsLoading||!!departmentError} className={tw.btnPrimary}>{busy?'Saving…':'Save Subscription'}</button></div>
   </form>;
