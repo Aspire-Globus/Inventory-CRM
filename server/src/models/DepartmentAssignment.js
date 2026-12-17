@@ -7,6 +7,8 @@ const schema = new mongoose.Schema({
   departmentName: { type: String, required: true },
   itemName: { type: String, required: true },
   category: String,
+  assignedItemName: { type: String, trim: true, maxlength: 200, default: '' },
+  photo: { type: String, default: '' },
   serialNumber: { type: String, required: true, trim: true, maxlength: 200 },
   quantity: { type: Number, default: 1, enum: [1] },
   unitPrice: Number,
