@@ -1,7 +1,7 @@
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import Assignments from './Assignments.jsx';
 import DepartmentAssignments from './DepartmentAssignments.jsx';
-import { tw } from '../components/tw.js';
+import Icon from '../components/Icons.jsx';
 
 export function LegacyDepartmentAssignments() {
   const { search } = useLocation();
@@ -20,11 +20,18 @@ export default function AssignmentWorkspace() {
     next.delete('search');
     setParams(next);
   };
-  const tabs = <div className="px-5 pt-4 pb-2" role="group" aria-label="Assignment type">
-    <div className={tw.seg}>
-      <button type="button" aria-pressed={!department} className={!department ? 'active' : ''} onClick={() => select('employee')}>Employee Assignments</button>
-      <button type="button" aria-pressed={department} className={department ? 'active' : ''} onClick={() => select('department')}>Department Assignments</button>
-    </div>
+  const choices = [
+    { value: 'employee', label: 'Employee Assignments', icon: 'users', active: !department },
+    { value: 'department', label: 'Department Assignments', icon: 'building', active: department },
+  ];
+  const tabs = <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-line bg-white p-1" role="group" aria-label="Assignment type">
+    {choices.map(({ value, label, icon, active }) => (
+      <button key={value} type="button" aria-pressed={active}
+        className={`inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${active ? 'bg-brand text-white' : 'bg-transparent text-muted hover:bg-brand-soft hover:text-brand'}`}
+        onClick={() => select(value)}>
+        <Icon name={icon} size={17} /> {label}
+      </button>
+    ))}
   </div>;
   return department ? <DepartmentAssignments assignmentTabs={tabs} /> : <Assignments assignmentTabs={tabs} />;
 }

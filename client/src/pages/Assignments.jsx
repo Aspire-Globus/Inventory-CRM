@@ -124,8 +124,11 @@ export default function Assignments({ assignmentTabs } = {}) {
 
   return (
     <>
-      <div className={tw.pageHead}>
-        <h1>Assignments</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
+          <h1>Assignments</h1>
+          {assignmentTabs}
+        </div>
         {canAssign && (
           <Link to="/assignments/new" className={tw.btnPrimary}>
             <Icon name="plus" size={18} /> Assign Item
@@ -133,7 +136,6 @@ export default function Assignments({ assignmentTabs } = {}) {
         )}
       </div>
       <section className={tw.card}>
-        {assignmentTabs}
         <div className={tw.cardHead}>
           <div className={tw.seg}>
             {[['', 'All'], ['Active', 'Currently Assigned'], ['Transferred', 'Transferred'], ['Returned', 'Returned']].map(([v, l]) => (

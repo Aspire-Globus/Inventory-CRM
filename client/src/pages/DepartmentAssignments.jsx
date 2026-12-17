@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api, fmtDate, today } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Field, Modal, Empty, useToast } from '../components/ui.jsx';
+import Icon from '../components/Icons.jsx';
 import SearchSelect from '../components/SearchSelect.jsx';
 import { tw } from '../components/tw.js';
 
@@ -56,11 +57,28 @@ function AssignmentForm({ mode, row, departments, initialDepartment, onClose, on
     setSaving(true); setError('');
     try {
       const payload=new FormData();
-      for(const [key,value] of Object.entries(form))payload.append(key,String(value??''));
+      if (mode === 'edit') {
+        // Do not send defaults from the add form or an empty photo value when editing.
+        const original = {
+          serialNumber: row.serialNumber,
+          assignedItemName: row.assignedItemName || row.itemName,
+          location: row.location || '',
+          notes: row.notes || '',
+        };
+        for (const key of Object.keys(original)) {
+          if (String(form[key] ?? '') !== String(original[key] ?? '')) {
+            payload.append(key, String(form[key] ?? ''));
+          }
+        }
+      } else {
+        for(const [key,value] of Object.entries(form))payload.append(key,String(value??''));
+      }
       if(mode==='add')payload.append('serialNumbers',JSON.stringify(serials));
       if(photo&&(mode==='add'||mode==='edit'||(mode==='return'&&form.condition==='Damaged')))payload.append('photo',photo);
       if (mode === 'add') await api.assignDepartment(payload);
-      else if (mode === 'edit') await api.editDepartmentAssignment(row._id, payload);
+      else if (mode === 'edit') {
+        if ([...payload.keys()].length) await api.editDepartmentAssignment(row._id, payload);
+      }
       else if (mode === 'transfer') await api.transferDepartmentAssignment(row._id, form);
       else await api.returnDepartmentAssignment(row._id, payload);
       toast(mode==='add'?`${qty} item(s) assigned successfully`:'Department assignment updated successfully', 'success'); onSaved();
@@ -120,7 +138,28 @@ function AssignmentForm({ mode, row, departments, initialDepartment, onClose, on
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">{issueField}{locationField}{photoField('Item photo')}{notesField}</div>
         </section>
       </>}
-      {mode==='edit'&&<><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{nameField}<Field label="Serial Number" required hint="Use N/A if there is no serial number."><input required maxLength={200} value={form.serialNumber} onChange={e=>set('serialNumber',e.target.value)}/></Field>{locationField}{photoField('Item photo')}</div>{row.photo&&<a href={row.photo} target="_blank" rel="noreferrer" className="text-brand">View current item photo</a>}{notesField}</>}
+      {mode==='edit'&&<>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {nameField}
+          <Field label="Serial Number" required hint="Use N/A if there is no serial number."><input required maxLength={200} value={form.serialNumber} onChange={e=>set('serialNumber',e.target.value)}/></Field>
+          {locationField}
+        </div>
+        <section className="rounded-lg border border-line p-3 space-y-3">
+          {row.photo && <div className="flex items-center gap-3">
+            <a href={row.photo} target="_blank" rel="noreferrer" className="shrink-0">
+              <img src={row.photo} alt="Current assigned item" className="w-16 h-16 object-cover rounded-md border border-line"/>
+            </a>
+            <div className="min-w-0">
+              <div className="font-medium text-sm">Current item photo</div>
+              <a href={row.photo} target="_blank" rel="noreferrer" className="text-brand text-xs">View photo</a>
+              <p className="text-muted text-xs mt-1">{photo ? 'The selected file will replace this photo when you save.' : 'This photo will be kept when you save changes.'}</p>
+            </div>
+          </div>}
+          {photoField(row.photo?'Replace photo (optional)':'Item photo (optional)')}
+          {photo && <p className="text-xs text-brand break-all">Selected: {photo.name}</p>}
+        </section>
+        {notesField}
+      </>}
       {mode==='transfer'&&<>{departmentField}<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{issueField}{locationField}</div>{notesField}</>}
       {mode==='return'&&<><div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><Field label="Return date" required><input type="date" required min={dateValue(row.issueDate)} max={today()} value={form.returnDate} onChange={e=>set('returnDate',e.target.value)}/></Field><Field label="Condition" required><select value={form.condition} onChange={e=>{set('condition',e.target.value);setPhoto(null);}}><option>Good</option><option>Damaged</option><option>Lost</option></select></Field></div>{form.condition==='Damaged'&&photoField('Damage photo',true)}{notesField}</>}
       {error&&<p role="alert" className="text-danger text-sm">{error}</p>}
@@ -154,8 +193,14 @@ export default function DepartmentAssignments({ assignmentTabs } = {}) {
   const filters = (setter,value) => { setter(value); setPage(1); };
   const saved = () => { setModal(null); setPage(1); setVersion(v => v+1); };
   return <div className="flex flex-col gap-5">
-    <div className={tw.pageHead}><div><h1 className="text-2xl font-semibold">Assignments</h1><p className="text-muted text-sm mt-1">Shared inventory assigned directly to departments, separate from employees.</p></div>{writable && <button className={tw.btnPrimary} onClick={() => setModal({mode:'add'})}>+ Assign Item</button>}</div>
-    <div className={tw.card}>{assignmentTabs}<div className={tw.tabs}>{[['Assigned','Assigned Items'],['History','History'],['','All Assignments']].map(([v,label]) => <button key={label} className={status===v?'active':''} onClick={() => filters(setStatus,v)}>{label}</button>)}</div>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
+        <h1>Assignments</h1>
+        {assignmentTabs}
+      </div>
+      {writable && <button className={tw.btnPrimary} onClick={() => setModal({mode:'add'})}><Icon name="plus" size={18}/> Assign Item</button>}
+    </div>
+    <div className={tw.card}><div className={tw.tabs}>{[['Assigned','Assigned Items'],['History','History'],['','All Assignments']].map(([v,label]) => <button key={label} className={status===v?'active':''} onClick={() => filters(setStatus,v)}>{label}</button>)}</div>
       <div className={tw.cardHead}><div className={tw.filters}><div className={tw.search}><input aria-label="Search assignments" placeholder="Search item, serial, location…" value={search} onChange={e => filters(setSearch,e.target.value)} /></div><div className="w-64"><SearchSelect value={dept} onChange={v => filters(setDept,v)} options={[{value:'',label:'All Departments'},...departments.map(d=>({value:d._id,label:d.name}))]} placeholder="All Departments" /></div></div><span className="text-muted text-sm">{data.total} records</span></div>
       {error ? <p role="alert" className="p-5 text-danger">{error} <button className={tw.btnSm} onClick={() => setVersion(v=>v+1)}>Retry</button></p> : loading ? <div className={tw.loading}>Loading…</div> : !data.data.length ? <Empty>No department assignments found.</Empty> : <div className={tw.tableWrap}><table className={tw.table}><thead><tr>{['Department','Item','Assigned item name','Photo','Category','Serial Number','Qty','Price','Location','Issue Date','Status','Notes','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{data.data.map(r=><tr key={r._id}><td className="font-medium">{r.departmentName}</td><td>{r.itemName}</td><td>{r.assignedItemName||r.itemName}</td><td>{r.photo?<a href={r.photo} target='_blank' rel='noreferrer'><img src={r.photo} alt='Assigned item' className='w-10 h-10 rounded object-cover'/></a>:'—'}</td><td>{r.category}</td><td>{r.serialNumber}</td><td>{r.quantity}</td><td>{r.unitPrice==null?'—':`₹${Number(r.unitPrice).toFixed(2)}`}</td><td>{r.location||'—'}</td><td>{fmtDate(r.issueDate)}</td><td><span className={`rounded px-2 py-1 text-xs ${r.status==='Assigned'?'bg-brand-soft text-brand':r.status==='Damaged'||r.status==='Lost'?'bg-warn-soft text-warn':'bg-paper text-muted'}`}>{r.status}</span>{r.closedAt&&<small className="block text-muted mt-1">{fmtDate(r.closedAt)}</small>}</td><td className="max-w-52 break-words">{[r.notes,r.closeNotes].filter(Boolean).join(' · ')||'—'}</td><td>{writable && r.status==='Assigned' ? <div className="flex flex-wrap gap-1"><button className={tw.btnSm} onClick={()=>setModal({mode:'edit',row:r})}>Edit</button><button className={tw.btnSm} onClick={()=>setModal({mode:'transfer',row:r})}>Transfer</button><button className={tw.btnSm} onClick={()=>setModal({mode:'return',row:r})}>Return / damage</button></div> : '—'}</td></tr>)}</tbody></table></div>}
       <div className="flex justify-end items-center gap-3 px-5 pb-4"><button className={tw.btnSm} disabled={page<=1||loading} onClick={()=>setPage(p=>p-1)}>Previous</button><span className="text-sm">{page} / {data.totalPages||1}</span><button className={tw.btnSm} disabled={page>=data.totalPages||loading} onClick={()=>setPage(p=>p+1)}>Next</button></div>
