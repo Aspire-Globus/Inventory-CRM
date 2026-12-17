@@ -1,3 +1,4 @@
+import { isScoped } from '../services/ticketAccess.js';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import { HttpError } from '../utils/http.js';
@@ -62,3 +63,8 @@ export const writePerm = (perm) => (req, res, next) => {
   if (req.method === 'DELETE' && !req.user.can('delete')) return next(new HttpError(403, 'You do not have permission to delete'));
   next();
 };
+
+export function requireUnscoped(req,res,next) {
+  if (isScoped(req.user)) return next(new HttpError(403,'This account only has access to its assigned departments.'));
+  next();
+}

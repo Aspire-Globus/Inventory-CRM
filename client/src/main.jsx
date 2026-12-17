@@ -4,6 +4,8 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
 import { ToastProvider } from './components/ui.jsx';
 import Subscriptions from './pages/Subscriptions.jsx';
+import Tickets from './pages/Tickets.jsx';
+import MyDepartments from './pages/MyDepartments.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Inventory from './pages/Inventory.jsx';
 import Categories from './pages/Categories.jsx';
@@ -19,9 +21,11 @@ import Profile from './pages/Profile.jsx';
 import Users from './pages/Users.jsx';
 import Notifications from './pages/Notifications.jsx';
 import RecycleBin from './pages/RecycleBin.jsx';
-import { AuthProvider, RequireAuth } from './auth.jsx';
+import { AuthProvider, RequireAuth, useAuth } from './auth.jsx';
 import './index.css';
 import { tw } from './components/tw.js';
+
+function Home(){const {scoped}=useAuth();return scoped?<MyDepartments/>:<Dashboard/>;}
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -31,7 +35,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route element={<RequireAuth><Layout /></RequireAuth>}>
-            <Route index element={<Dashboard />} />
+            <Route index element={<Home />} />
+            <Route path="my-departments" element={<MyDepartments />} />
+            <Route path="tickets" element={<Tickets />} />
             <Route path="inventory" element={<Inventory />} />
             <Route path="inventory/categories" element={<RequireAuth perm="inventory"><Categories /></RequireAuth>} />
             <Route path="employees" element={<Employees />} />

@@ -8,6 +8,9 @@ import { TableSkeleton } from '../components/Skeleton.jsx';
 import { tw } from '../components/tw.js';
 
 const ACTION = {
+  ticket_created:{label:'New ticket',cls:'bg-brand-soft text-brand',icon:'clipboard',open:'View ticket'},
+  ticket_updated:{label:'Ticket updated',cls:'bg-brand-soft text-brand',icon:'clipboard',open:'View ticket'},
+  ticket_comment:{label:'Ticket comment',cls:'bg-brand-soft text-brand',icon:'clipboard',open:'View ticket'},
   subscription_renewal: { label: 'Subscription renewal', cls: 'bg-warn-soft text-warn', icon: 'alert', open: 'View subscriptions' },
   created: { label: 'Created', cls: 'bg-ok-soft text-ok', icon: 'plus' },
   updated: { label: 'Edited', cls: 'bg-brand-soft text-brand', icon: 'edit' },
@@ -156,7 +159,7 @@ export default function Notifications() {
           <div className={tw.filters}>
             <select value={entity} onChange={(e) => setEntity(e.target.value)}>
               <option value="">All records</option>
-              {['Item', 'Category', 'Assignment', 'Employee', 'Department', 'User', 'Subscription', 'Recycle Bin'].map((e) => <option key={e}>{e}</option>)}
+              {['Ticket', 'Item', 'Category', 'Assignment', 'Employee', 'Department', 'User', 'Subscription', 'Recycle Bin'].map((e) => <option key={e}>{e}</option>)}
             </select>
           </div>
         </div>

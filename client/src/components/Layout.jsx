@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CategoriesProvider } from '../categories.jsx';
 import Icon from './Icons.jsx';
 import GlobalSearch from './GlobalSearch.jsx';
@@ -27,11 +27,12 @@ export function BrandMark({ className = '', dark = true }) {
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
+  { to: '/departments', label: 'Departments', icon: 'building' },
   { to: '/inventory', label: 'Inventory', icon: 'box' },
   { to: '/assignments', label: 'Assignments', icon: 'clipboard' },
-  { to: '/departments', label: 'Departments', icon: 'building' },
   { to: '/repairs', label: 'Repairs', icon: 'wrench', badge: 'repairs' },
   { to: '/subscriptions', label: 'Subscriptions', icon: 'clipboard', adminOnly: true },
+  { to: '/tickets', label: 'Tickets', icon: 'clipboard' },
   { to: '/reports', label: 'Reports', icon: 'report' },
   { to: '/users', label: 'Users', icon: 'users', perm: 'users' },
   { to: '/notifications', label: 'Notifications', icon: 'bell', perm: 'notifications' },
@@ -158,9 +159,6 @@ function UserMenu() {
     const close = (e) => !ref.current?.contains(e.target) && setOpen(false);
     document.addEventListener('mousedown', close);
     return () => {
-      clearInterval(timer);
-      window.removeEventListener('data:changed', refreshLatest);
-      window.removeEventListener('notifications:changed', refreshLatest);
       document.removeEventListener('mousedown', close);
     };
   }, [open]);
@@ -171,7 +169,7 @@ function UserMenu() {
         <span className="grid place-items-center w-9 h-9 rounded-full bg-pine text-white text-sm font-semibold">{initials(user.name)}</span>
         <span className="flex flex-col leading-tight max-md:hidden">
           <span className="font-semibold">{user.name}</span>
-          <small className="text-xs text-muted">{isAdmin ? 'Administrator' : 'Staff'}</small>
+          <small className="text-xs text-muted">{isAdmin ? 'Administrator' : user.role}</small>
         </span>
       </button>
       {open && (
@@ -188,12 +186,13 @@ function UserMenu() {
 export default function Layout() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
-  const { can, logout, isAdmin } = useAuth();
+  const { can, logout, isAdmin, scoped } = useAuth();
   const { pathname } = useLocation();
   // Badge on "Repairs": items still Damaged or In repair.
   // Refreshed on page change, right after anything is saved, and every minute (other users' changes).
   const [badges, setBadges] = useState({});
   useEffect(() => {
+    if(scoped) return;
     const load = () => api.repairSummary().then((r) => setBadges({ repairs: r.needsAction })).catch(() => {});
     load();
     const onChange = (e) => /repairs|assignments|items/.test(e.detail?.path || '') && load();
@@ -203,10 +202,12 @@ export default function Layout() {
       window.removeEventListener('data:changed', onChange);
       clearInterval(timer);
     };
-  }, [pathname]);
+  }, [pathname,scoped]);
 
 
 
+  if(scoped && !['/','/my-departments','/tickets','/notifications','/profile'].includes(pathname)) return <Navigate to="/" replace/>;
+  const nav=scoped?[{to:'/',label:'My Department',icon:'building',end:true},{to:'/tickets',label:'Tickets',icon:'clipboard'},{to:'/notifications',label:'Notifications',icon:'bell'}]:NAV;
   return (
     <div className="flex min-h-full">
       <aside
@@ -215,7 +216,7 @@ export default function Layout() {
       >
         <BrandMark className="px-5 pt-6 pb-7" />
         <nav className="flex flex-col gap-0.5 px-3">
-          {NAV.filter((n) => (!n.adminOnly || isAdmin) && (!n.perm || can(n.perm))).map((n) => (
+          {nav.filter((n) => (!n.adminOnly || isAdmin) && (!n.perm || can(n.perm))).map((n) => (
             <NavLink
               key={n.to}
               to={n.to}
@@ -253,14 +254,12 @@ export default function Layout() {
           <button className={`${tw.iconBtn} md:hidden mr-auto`} onClick={() => setOpen(true)} aria-label="Menu">
             <Icon name="menu" />
           </button>
-          <GlobalSearch />
+          {!scoped && <GlobalSearch />}
           {can('notifications') && <NotificationBell />}
           <UserMenu />
         </header>
         <main className="w-full px-7 pt-7 pb-12 space-y-5 max-md:px-4 max-md:pt-5">
-          <CategoriesProvider>
-            <Outlet />
-          </CategoriesProvider>
+          {scoped ? <Outlet/> : <CategoriesProvider><Outlet/></CategoriesProvider>}
         </main>
       </div>
     </div>

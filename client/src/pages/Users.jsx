@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, fmtDate } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import SearchSelect from '../components/SearchSelect.jsx';
 import Icon from '../components/Icons.jsx';
 import { ActionMenu, Empty, Field, Modal, StatusBadge, useAsync, useToast } from '../components/ui.jsx';
 import { initials } from './Employees.jsx';
@@ -26,16 +27,20 @@ function UserForm({ initial, onSaved, onCancel }) {
   const toast = useToast();
   const { isAdmin } = useAuth();
   const editing = Boolean(initial);
+  const {data:departments=[]}=useAsync(api.myDepartments);
   const [form, setForm] = useState({
     name: initial?.name || '',
     email: initial?.email || '',
     role: initial?.role || 'Staff',
+    departmentIds: initial?.departmentIds || [],
+    ticketHandler: initial?.ticketHandler || false,
     status: initial?.status || 'Active',
     designation: initial?.designation || '',
     phone: initial?.phone || '',
     password: '',
     permissions: initial?.permissions || DEFAULT_STAFF,
   });
+  const scoped=['Manager','Department User'].includes(form.role);
   const togglePerm = (p) =>
     setForm((f) => ({ ...f, permissions: f.permissions.includes(p) ? f.permissions.filter((x) => x !== p) : [...f.permissions, p] }));
   const [saving, setSaving] = useState(false);
@@ -46,6 +51,8 @@ function UserForm({ initial, onSaved, onCancel }) {
     setSaving(true);
     try {
       const body = { ...form };
+      if(!isAdmin){delete body.departmentIds;delete body.ticketHandler;}
+      if(scoped && !form.departmentIds.length)throw new Error('Select at least one department');
       if (editing && !body.password) delete body.password;
       editing ? await api.updateUser(initial._id, body) : await api.createUser(body);
       toast(editing ? 'User updated' : 'User created');
@@ -67,9 +74,10 @@ function UserForm({ initial, onSaved, onCancel }) {
           <input type="email" value={form.email} onChange={set('email')} required />
         </Field>
         <Field label="Role" required>
-          <select value={form.role} onChange={set('role')} disabled={!isAdmin && initial?.role === 'Admin'}>
+          <select value={form.role} onChange={set('role')} disabled={!isAdmin && (initial?.role === 'Admin'||scoped||initial?.ticketHandler)}>
             {(isAdmin || initial?.role === 'Admin') && <option value="Admin">Administrator</option>}
             <option value="Staff">Staff</option>
+            {(isAdmin||scoped)&&<><option value="Manager">Manager</option><option value="Department User">Department User</option></>}
           </select>
         </Field>
         <Field label="Status">
@@ -92,11 +100,17 @@ function UserForm({ initial, onSaved, onCancel }) {
       >
         <input type="text" minLength={6} value={form.password} onChange={set('password')} required={!editing} autoComplete="new-password" />
       </Field>
+      {scoped && <div className="rounded-lg border border-line p-3 space-y-2">
+        <Field label="Department access" required><SearchSelect value="" placeholder="Search and add department…" options={(departments||[]).filter(d=>!form.departmentIds.includes(d._id)).map(d=>({value:d._id,label:d.name}))} onChange={id=>id&&setForm(f=>({...f,departmentIds:[...f.departmentIds,id]}))}/></Field>
+        <div className="flex flex-wrap gap-2">{form.departmentIds.map(id=><button key={id} type="button" className={tw.btnSm} onClick={()=>setForm(f=>({...f,departmentIds:f.departmentIds.filter(x=>x!==id)}))}>{(departments||[]).find(d=>d._id===id)?.name||id} ×</button>)}</div>
+        <p className="text-xs text-muted">Read-only assigned inventory and ticket requests, limited to selected departments.</p>
+      </div>}
+      {isAdmin && form.role!=='Admin' && <label className="flex gap-3 items-start rounded-lg border border-line p-3"><input type="checkbox" checked={form.ticketHandler} onChange={e=>setForm(f=>({...f,ticketHandler:e.target.checked}))}/><span><strong>IT ticket handler</strong><small className="block text-muted">Receive and manage all department tickets. Enable for the IT person responsible for inventory requests.</small></span></label>}
       {form.role === 'Admin' ? (
         <div className="bg-paper border border-line rounded-lg px-3 py-2.5 text-[13px] text-muted [&_strong]:text-ink">
           <strong>Administrator</strong> has every permission, including managing other Administrators.
         </div>
-      ) : (
+      ) : scoped ? null : (
         <div className="flex flex-col gap-3 p-3.5 border border-line rounded-xl">
           <div className="flex flex-wrap items-center justify-between gap-2.5 [&_.link-btn]:!m-0 [&_.link-btn]:text-[13px]">
             <strong>Permissions</strong>
@@ -178,15 +192,15 @@ export default function Users() {
                       </div>
                     </td>
                     <td>{u.email}</td>
-                    <td><span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${u.role === 'Admin' ? 'bg-brand-soft text-brand' : 'bg-[#EBEEEA] text-muted'}`}>{u.role === 'Admin' ? 'Administrator' : 'Staff'}</span></td>
+                    <td><span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${u.role === 'Admin' ? 'bg-brand-soft text-brand' : 'bg-[#EBEEEA] text-muted'}`}>{u.role === 'Admin' ? 'Administrator' : u.role}</span></td>
                     <td className="text-[12.5px]">
-                      {u.role === 'Admin' || (u.permissions || []).length === ALL.length
+                      {['Manager','Department User'].includes(u.role)? <span>{u.departmentIds?.length||0} department(s){u.ticketHandler?' · IT handler':''}</span> : u.role === 'Admin' || (u.permissions || []).length === ALL.length
                         ? <span className="inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap bg-ok-soft text-ok">Full access</span>
                         : !(u.permissions || []).length
                           ? <span className="inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap bg-[#EBEEEA] text-muted">View only</span>
                           : <span title={(u.permissions || []).map((p) => PERMISSION_LABELS[p]).join('\n')}>{u.permissions.length} of {ALL.length} permissions</span>}
                     </td>
-                    <td>{u.designation || '—'}</td>
+                    <td>{u.designation || '—'}{u.ticketHandler && <small className="block text-brand">IT ticket handler</small>}</td>
                     <td>{fmtDate(u.lastLogin)}</td>
                     <td><StatusBadge status={u.status} /></td>
                     <td className="text-right">

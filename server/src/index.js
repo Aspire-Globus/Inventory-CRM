@@ -8,6 +8,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import ticketRoutes from './routes/tickets.js';
+import scopedRoutes from './routes/scopedInventory.js';
 import itemRoutes from './routes/items.js';
 import { startSubscriptionReminders } from './services/subscriptionReminders.js';
 import subscriptionRoutes from './routes/subscriptions.js';
@@ -28,7 +30,7 @@ import User from './models/User.js';
 import trashRoutes from './routes/trash.js';
 import notificationRoutes from './routes/notifications.js';
 import exportRoutes from './routes/export.js';
-import { requireAuth, requirePerm, writePerm, forgetUsers } from './middleware/auth.js';
+import { requireAuth, requirePerm, writePerm, forgetUsers, requireUnscoped } from './middleware/auth.js';
 import swaggerUi from 'swagger-ui-express';
 import { buildSpec } from './docs/openapi.js';
 import { ICON_SVG, swaggerCss } from './docs/brand.js';
@@ -88,19 +90,21 @@ app.use('/api/auth', authRoutes); // login is public; /me routes check the token
 // Staff + Admin: full access to inventory, employees, departments, assignments (deletes go to the Recycle Bin).
 // Admin only: users, Recycle Bin (restore / permanent delete) and change notifications.
 // Permissions are set per user on the Users page (Administrators always have all of them).
-app.use('/api/subscriptions', requireAuth, requirePerm('subscriptions'), subscriptionRoutes);
-app.use('/api/items', requireAuth, writePerm('inventory'), itemRoutes);
-app.use('/api/categories', requireAuth, writePerm('inventory'), categoryRoutes);
-app.use('/api/employees', requireAuth, writePerm('employees'), employeeRoutes);
-app.use('/api/departments', requireAuth, writePerm('departments'), departmentRoutes);
-app.use('/api/assignments', requireAuth, writePerm('assignments'), assignmentRoutes);
-app.use('/api/department-assignments', requireAuth, writePerm('assignments'), departmentAssignmentRoutes);
-app.use('/api/repairs', requireAuth, writePerm('inventory'), repairRoutes);
-app.use('/api/search', requireAuth, searchRoutes); // global search (top bar)
-app.use('/api/crm', requireAuth, crmRoutes); // employees & departments from the CRM: status / sync / preview
-app.use('/api/reports', requireAuth, reportRoutes);
-app.use('/api/users', requireAuth, requirePerm('users'), userRoutes);
-app.use('/api/trash', requireAuth, requirePerm('recycleBin'), trashRoutes);
+app.use('/api/subscriptions', requireAuth, requireUnscoped, requirePerm('subscriptions'), subscriptionRoutes);
+app.use('/api/items', requireAuth, requireUnscoped, writePerm('inventory'), itemRoutes);
+app.use('/api/categories', requireAuth, requireUnscoped, writePerm('inventory'), categoryRoutes);
+app.use('/api/employees', requireAuth, requireUnscoped, writePerm('employees'), employeeRoutes);
+app.use('/api/departments', requireAuth, requireUnscoped, writePerm('departments'), departmentRoutes);
+app.use('/api/assignments', requireAuth, requireUnscoped, writePerm('assignments'), assignmentRoutes);
+app.use('/api/department-assignments', requireAuth, requireUnscoped, writePerm('assignments'), departmentAssignmentRoutes);
+app.use('/api/repairs', requireAuth, requireUnscoped, writePerm('inventory'), repairRoutes);
+app.use('/api/search', requireAuth, requireUnscoped, searchRoutes); // global search (top bar)
+app.use('/api/crm', requireAuth, requireUnscoped, crmRoutes); // employees & departments from the CRM: status / sync / preview
+app.use('/api/reports', requireAuth, requireUnscoped, reportRoutes);
+app.use('/api/users', requireAuth, requireUnscoped, requirePerm('users'), userRoutes);
+app.use('/api/trash', requireAuth, requireUnscoped, requirePerm('recycleBin'), trashRoutes);
+app.use('/api/tickets', requireAuth, ticketRoutes);
+app.use('/api/my-departments', requireAuth, scopedRoutes);
 app.use('/api/notifications', requireAuth, requirePerm('notifications'), notificationRoutes);
 app.use('/api/export', exportRoutes); // read-only export for other systems: needs the x-api-key header (EXPORT_API_KEY)
 // API documentation for the mobile app and other integrations

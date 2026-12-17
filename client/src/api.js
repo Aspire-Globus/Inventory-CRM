@@ -39,6 +39,20 @@ async function request(path, { method = 'GET', body, params } = {}) {
 }
 
 export const api = {
+  myDepartments: () => request('/my-departments'),
+  departmentAssets: id => request('/my-departments/'+encodeURIComponent(id)),
+  ticketOptions: () => request('/tickets/options'),
+  tickets: params => request('/tickets',{params}),
+  ticket: id => request('/tickets/'+id),
+  createTicket: body => request('/tickets',{method:'POST',body}),
+  updateTicketStatus: (id,body) => request('/tickets/'+id+'/status',{method:'PATCH',body}),
+  commentTicket: (id,body) => request('/tickets/'+id+'/comments',{method:'POST',body}),
+  async ticketAttachment(id) {
+    const res=await fetch(BASE+'/tickets/'+id+'/attachment',{headers:{Authorization:'Bearer '+getToken()}});
+    if(!res.ok)throw new Error('Unable to download attachment');
+    const blob=await res.blob(),url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download='ticket-photo.'+({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[blob.type]||'bin');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  },
   departmentAssignments: params => request('/department-assignments', { params }),
   assignDepartment: body => request('/department-assignments', { method: 'POST', body }),
   editDepartmentAssignment: (id, body) => request(`/department-assignments/${id}`, { method: 'PATCH', body }),

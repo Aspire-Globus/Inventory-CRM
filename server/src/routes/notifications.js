@@ -1,3 +1,4 @@
+import {isScoped,ticketNotificationScope} from '../services/ticketAccess.js';
 import { Router } from 'express';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
@@ -6,8 +7,14 @@ import { asyncHandler, pageParams, paged, pageArray } from '../utils/http.js';
 // Mounted behind requireAuth + requirePerm(...)
 const router = Router();
 // Subscription activity is confidential to administrators.
-const visibility = (req) => req.user.role === 'Admin' ? { $nor: [{ action: 'subscription_renewal', entity: 'Subscription', 'meta.estimated': true }] } : {
-  $nor: [{ entity: 'Subscription' }, { action: 'subscription_renewal' }, { 'meta.link': '/subscriptions' }],
+const visibility = (req) => {
+  const u=req.user;
+  const tickets=ticketNotificationScope(u);
+  if (isScoped(u)) return tickets;
+  if (u.role==='Admin') return {$nor:[{action:'subscription_renewal',entity:'Subscription','meta.estimated':true}]};
+  // Legacy audit access is unchanged; every account can see its authorized ticket notifications only.
+  if (!(u.permissions||[]).includes('notifications')) return tickets;
+  return {$or:[tickets,{entity:{$nin:['Ticket','Subscription']},action:{$ne:'subscription_renewal'},'meta.link':{$ne:'/subscriptions'}}]};
 };
 
 // Users with notification permission receive their own changes as well.
@@ -23,7 +30,7 @@ router.get(
       if (u?.notificationsClearedAt) filter.createdAt = { $gt: u.notificationsClearedAt };
     }
     if (unread === 'true') filter.readBy = { $ne: me };
-    if (entity) filter.entity = entity;
+    if (entity) filter.$and = [{entity:String(entity)}];
     const p = pageParams(req.query);
     const query = Notification.find(filter).sort({ createdAt: -1 });
     const [list, total] = await Promise.all([
