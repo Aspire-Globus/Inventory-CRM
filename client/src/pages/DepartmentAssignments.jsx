@@ -58,11 +58,19 @@ function AssignmentForm({ mode, row, departments, onClose, onSaved }) {
 export default function DepartmentAssignments({ assignmentTabs } = {}) {
   const { can } = useAuth(); const writable = can('assignments');
   const [departments,setDepartments] = useState([]);
-  const [params] = useSearchParams();
-  const [dept,setDept] = useState(params.get('department') || ''); const [search,setSearch] = useState(''); const [status,setStatus] = useState('Assigned');
+  const [params,setParams] = useSearchParams();
+  const dept = params.get('department') || '';
+  const setDept = value => setParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (value) next.set('department', value);
+    else next.delete('department');
+    return next;
+  }, {replace:true});
+  const [search,setSearch] = useState(''); const [status,setStatus] = useState('Assigned');
   const [page,setPage] = useState(1); const [data,setData] = useState({data:[],total:0,totalPages:1});
   const [loading,setLoading] = useState(true); const [error,setError] = useState(''); const [version,setVersion] = useState(0);
   const [modal,setModal] = useState(null);
+  useEffect(() => { setPage(1); }, [dept]);
   useEffect(() => { let alive = true; api.departments().then(r => { if (alive) setDepartments(rowsOf(r)); }).catch(e => { if (alive) setError(e.message); }); return () => { alive = false; }; }, []);
   useEffect(() => { let alive = true; setLoading(true); setError(''); const timer = setTimeout(() => api.departmentAssignments({ department:dept, search, status, page, limit:25 }).then(r => { if (alive) setData(r); }).catch(e => { if (alive) setError(e.message); }).finally(() => { if (alive) setLoading(false); }), 180); return () => { alive = false; clearTimeout(timer); }; }, [dept,search,status,page,version]);
   const filters = (setter,value) => { setter(value); setPage(1); };

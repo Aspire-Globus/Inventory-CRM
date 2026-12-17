@@ -1,6 +1,6 @@
 import { serialLabel, assignmentPrice } from '../components/assignmentValues.js';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, downloadCSV, fmtDate, today } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import Icon from '../components/Icons.jsx';
@@ -83,7 +83,16 @@ export default function Assignments({ assignmentTabs } = {}) {
   const [damaging, setDamaging] = useState(null);
   const [viewTransfer, setViewTransfer] = useState(null);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [department, setDepartment] = useState(''); // department id ('' = all)
+  const [params, setParams] = useSearchParams();
+  const department = params.get('department') || '';
+  const setDepartment = value => {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (value) next.set('department', value);
+      else next.delete('department');
+      return next;
+    }, { replace: true });
+  };
   const { data: departments } = useAsync(api.departments);
   const { data, loading, error, reload } = useAsync(() => api.assignments({ status, search, department }), [status, search, department]);
 

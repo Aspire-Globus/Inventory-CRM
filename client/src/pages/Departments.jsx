@@ -89,15 +89,15 @@ export default function Departments() {
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
           {data.map((d) => (
-            <div className="card bg-white border border-line rounded-xl shadow-panel p-[18px] [&_p]:mt-3" key={d._id}>
+            <div className="card relative group bg-white border border-line rounded-xl shadow-panel p-[18px] [&_p]:mt-3 hover:border-brand transition-colors focus-within:ring-2 focus-within:ring-brand/30" key={d._id}>
               <div className="flex items-center gap-3">
                 <div className="grid place-items-center w-[42px] h-[42px] rounded-lg bg-brand-soft text-brand"><Icon name="building" /></div>
                 <div className="flex-1 min-w-0">
-                  <h3 className="truncate">{d.name}</h3>
+                  <h3 className="truncate"><Link to={`/assignments?tab=department&department=${encodeURIComponent(d._id)}`} aria-label={`View ${d.name} department inventory`} className="after:absolute after:inset-0 after:rounded-xl group-hover:text-brand">{d.name}</Link></h3>
                   {/* no code line: CRM departments have no code (it was only made-up initials) */}
                 </div>
                 {canManage && (
-                  <ActionMenu
+                  <div className="relative z-10"><ActionMenu
                     actions={[
                       { label: 'Add employee', icon: 'users', onClick: () => setModal({ type: 'employee', dep: d }) },
                       { label: 'View employees', icon: 'search', onClick: () => navigate(`/employees?department=${d._id}`) },
@@ -105,13 +105,14 @@ export default function Departments() {
                       { label: 'Edit', icon: 'edit', onClick: () => setModal({ type: 'dep', dep: d }) },
                       canDelete && { label: 'Delete', icon: 'trash', danger: true, onClick: () => remove(d) },
                     ]}
-                  />
+                  /></div>
                 )}
+                <Icon name="chevron" size={16} className="text-muted shrink-0 group-hover:text-brand" />
               </div>
               {d.description && <p className="text-muted">{d.description}</p>}
               <div className="flex gap-[18px] mt-4 pt-3.5 border-t border-line text-muted [&_strong]:text-ink [&_strong]:text-base [&_strong]:mr-1">
-                <Link to={`/employees?department=${d._id}`}><strong>{d.employeeCount}</strong> employees</Link>
-                <span><strong>{d.assignedItems}</strong> items assigned</span>
+                <Link className="relative z-10 hover:underline" to={`/employees?department=${encodeURIComponent(d._id)}`}><strong>{d.employeeCount}</strong> employees</Link>
+                <Link className="relative z-10 text-brand hover:underline" to={`/assignments?tab=department&department=${encodeURIComponent(d._id)}`}><strong>{d.assignedItems}</strong> items assigned</Link>
               </div>
             </div>
           ))}

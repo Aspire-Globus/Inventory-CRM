@@ -16,7 +16,7 @@ export default function AssignmentWorkspace() {
   const select = value => {
     const next = new URLSearchParams(params);
     if (value === 'department') next.set('tab', 'department');
-    else { next.delete('tab'); next.delete('department'); }
+    else next.delete('tab');
     next.delete('search');
     setParams(next);
   };
@@ -26,5 +26,5 @@ export default function AssignmentWorkspace() {
       <button type="button" aria-pressed={department} className={department ? 'active' : ''} onClick={() => select('department')}>Department Assignments</button>
     </div>
   </div>;
-  return department ? <DepartmentAssignments key={params.get('department') || ''} assignmentTabs={tabs} /> : <Assignments assignmentTabs={tabs} />;
+  return department ? <DepartmentAssignments assignmentTabs={tabs} /> : <Assignments assignmentTabs={tabs} />;
 }
