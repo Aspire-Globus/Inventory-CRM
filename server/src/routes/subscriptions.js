@@ -3,11 +3,14 @@ import Subscription from '../models/Subscription.js';
 import Department from '../models/Department.js';
 import { validateSubscription } from '../services/subscriptionForm.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
+import {isScoped,departmentScope} from '../services/ticketAccess.js';
+import {subscriptionScope} from '../services/subscriptionAccess.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { safeTrash } from '../services/safeTrash.js';
 import { notify } from '../services/audit.js';
 const router = Router();
-router.use(requireAdmin);
+// Only explicitly authorized users can read; all mutations remain admin-only.
+router.use((req,res,next)=>req.method==='GET'?next():requireAdmin(req,res,next));
 const fields = ['name','plan','accountEmail','phoneNumber','department','amount','currency','cycle','billingMonths','seats','purchaseDate','renewalDate','status','autoRenew','notes'];
 function body(req) {
   const data = Object.fromEntries(fields.filter(k => Object.hasOwn(req.body || {}, k)).map(k => [k, req.body[k]]));
@@ -15,7 +18,11 @@ function body(req) {
   if ('amount' in data && (data.amount === '' || data.amount === null)) throw new HttpError(400, 'Amount is required');
   return data;
 }
-router.get('/', asyncHandler(async (req,res) => res.json(await Subscription.find().sort({name:1,createdAt:-1}).lean())));
+router.get('/', asyncHandler(async (req,res) => {
+  const departments=isScoped(req.user)?await Department.find({_id:{$in:departmentScope(req.user)}}).select('name').lean():[];
+  const filter=subscriptionScope(req.user,departments.map(d=>d.name));
+  res.json(await Subscription.find(filter).sort({name:1,createdAt:-1}).lean());
+}));
 router.post('/', asyncHandler(async (req,res) => {
   const data=body(req);
   await validateSubscription(data, name=>Department.exists({name}));

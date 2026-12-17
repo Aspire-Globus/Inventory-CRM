@@ -90,7 +90,7 @@ app.use('/api/auth', authRoutes); // login is public; /me routes check the token
 // Staff + Admin: full access to inventory, employees, departments, assignments (deletes go to the Recycle Bin).
 // Admin only: users, Recycle Bin (restore / permanent delete) and change notifications.
 // Permissions are set per user on the Users page (Administrators always have all of them).
-app.use('/api/subscriptions', requireAuth, requireUnscoped, requirePerm('subscriptions'), subscriptionRoutes);
+app.use('/api/subscriptions', requireAuth, requirePerm('subscriptionsView'), subscriptionRoutes);
 app.use('/api/items', requireAuth, requireUnscoped, writePerm('inventory'), itemRoutes);
 app.use('/api/categories', requireAuth, requireUnscoped, writePerm('inventory'), categoryRoutes);
 app.use('/api/employees', requireAuth, requireUnscoped, writePerm('employees'), employeeRoutes);

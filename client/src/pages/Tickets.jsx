@@ -13,7 +13,7 @@ const options=values=>values.map(v=>({value:v,label:v}));
 const badge=s=> <span className={'inline-flex rounded-md px-2 py-1 text-xs font-semibold '+(s==='Resolved'?'bg-ok-soft text-ok':s==='Rejected'||s==='Urgent'?'bg-danger-soft text-danger':s==='Open'||s==='High'?'bg-warn-soft text-warn':'bg-brand-soft text-brand')}>{s}</span>;
 function Raise({initialDept,onClose,onSaved}){
   const toast=useToast();const {data:catalog,error:catalogError}=useAsync(api.ticketOptions);
-  const [form,setForm]=useState({department:initialDept||'',employee:'',type:'New inventory',priority:'Normal',quantity:'1',itemName:'',description:'',category:'',assignment:'',assignmentKind:''});
+  const [form,setForm]=useState({department:initialDept||'',employee:'',type:'New inventory',priority:'Normal',quantity:'1',itemName:'',description:'',category:'',assignedItems:[]});
   const [photo,setPhoto]=useState(null),[saving,setSaving]=useState(false),[error,setError]=useState('');
   const set=(k,v)=>setForm(f=>({...f,[k]:v}));
   useEffect(()=>{if(catalog?.departments.length===1)set('department',catalog.departments[0]._id)},[catalog]);
@@ -21,20 +21,45 @@ function Raise({initialDept,onClose,onSaved}){
   const current=dept?.department?._id===form.department?dept:null;
   const needsAsset=['Repair','Replacement'].includes(form.type);
   const assets=(current?.assets||[]).filter(a=>String(a.employee||'')===form.employee);
-  const submit=async e=>{e.preventDefault();if(saving)return;setSaving(true);setError('');try{const body=new FormData();Object.entries(form).forEach(([k,v])=>body.append(k,v));if(photo)body.append('photo',photo);await api.createTicket(body);toast('Ticket sent to IT and administrators');onSaved();}catch(e){setError(e.message)}finally{setSaving(false)}};
+  const keyOf=a=>a.kind+':'+a._id;
+  const selected=form.assignedItems.map(r=>({...r,asset:assets.find(a=>keyOf(a)===r.key)}));
+  const total=selected.reduce((n,r)=>n+Number(r.quantity||0),0);
+  const invalidSelection=needsAsset&&(!selected.length||total>100||selected.some(r=>!r.asset||!Number.isInteger(Number(r.quantity))||Number(r.quantity)<1||Number(r.quantity)>r.asset.quantity));
+  const addAsset=key=>{if(!key)return;setForm(f=>f.assignedItems.some(r=>r.key===key)||f.assignedItems.length>=100?f:({...f,assignedItems:[...f.assignedItems,{key,quantity:'1'}]}))};
+  const submit=async e=>{
+    e.preventDefault();if(saving)return;
+    if(invalidSelection){setError('Select assigned units with a valid total quantity (maximum 100).');return}
+    setSaving(true);setError('');
+    try{
+      const body=new FormData();
+      const {assignedItems,...fields}=form;
+      Object.entries(fields).forEach(([k,v])=>body.append(k,k==='quantity'&&needsAsset?String(total):v));
+      if(needsAsset)body.append('assignedItems',JSON.stringify(selected.map(r=>({assignment:r.asset._id,assignmentKind:r.asset.kind,quantity:Number(r.quantity)}))));
+      if(photo)body.append('photo',photo);
+      await api.createTicket(body);toast('Ticket sent to IT and administrators');onSaved();
+    }catch(e){setError(e.message)}finally{setSaving(false)}
+  };
   return <Modal title="Raise Ticket" width={760} onClose={onClose}><form className="space-y-4" onSubmit={submit}>
     <section className="border border-line rounded-xl p-4 space-y-3"><h3 className="text-sm font-semibold">Request details</h3><div className={tw.grid2}>
-      <Field label="Department" required><SearchSelect required value={form.department} options={(catalog?.departments||[]).map(d=>({value:d._id,label:d.name}))} onChange={v=>setForm(f=>({...f,department:v,employee:'',assignment:'',assignmentKind:''}))}/></Field>
-      <Field label="Request for"><SearchSelect value={form.employee} loading={loading} options={[{value:'',label:'Department / shared use'},...(current?.employees||[]).map(e=>({value:e._id,label:e.name,sub:e.employeeId}))]} onChange={v=>setForm(f=>({...f,employee:v,assignment:'',assignmentKind:''}))}/></Field>
-      <Field label="Request type" required><select value={form.type} onChange={e=>setForm(f=>({...f,type:e.target.value,assignment:'',assignmentKind:'',itemName:''}))}>{TYPES.map(t=><option key={t}>{t}</option>)}</select></Field>
+      <Field label="Department" required><SearchSelect required value={form.department} options={(catalog?.departments||[]).map(d=>({value:d._id,label:d.name}))} onChange={v=>setForm(f=>({...f,department:v,employee:'',assignedItems:[]}))}/></Field>
+      <Field label="Request for"><SearchSelect value={form.employee} loading={loading} options={[{value:'',label:'Department / shared use'},...(current?.employees||[]).map(e=>({value:e._id,label:e.name,sub:e.employeeId}))]} onChange={v=>setForm(f=>({...f,employee:v,assignedItems:[]}))}/></Field>
+      <Field label="Request type" required><select value={form.type} onChange={e=>setForm(f=>({...f,type:e.target.value,assignedItems:[],itemName:''}))}>{TYPES.map(t=><option key={t}>{t}</option>)}</select></Field>
       <Field label="Priority" required><select value={form.priority} onChange={e=>set('priority',e.target.value)}>{PRIORITIES.map(t=><option key={t}>{t}</option>)}</select></Field>
-      {needsAsset?<Field label="Existing assigned item" required><SearchSelect required value={form.assignment} options={assets.map(a=>({value:a._id,label:a.itemName,sub:a.serialNumber||'N/A'}))} onChange={id=>{const a=assets.find(v=>v._id===id);setForm(f=>({...f,assignment:id,assignmentKind:a?.kind||'',itemName:a?.itemName||'',quantity:'1'}))}}/></Field>:<><Field label="Inventory category"><SearchSelect value={form.category} options={(catalog?.categories||[]).map(c=>({value:c.name,label:c.name}))} onChange={v=>set('category',v)}/></Field><Field label="Inventory item" required><input list="request-items" required maxLength={200} value={form.itemName} onChange={e=>set('itemName',e.target.value)} placeholder="Search or enter item name"/><datalist id="request-items">{(catalog?.items||[]).filter(i=>!form.category||i.category===form.category).map(i=><option key={i._id} value={i.name}/>)}</datalist></Field></>}
-      <Field label="Quantity" required><input type="number" required min="1" max={needsAsset?(assets.find(a=>a._id===form.assignment)?.quantity||1):100} value={form.quantity} onChange={e=>set('quantity',e.target.value)}/></Field>
+      {needsAsset?<Field label="Existing assigned items" required hint="Select each unit you want repaired or replaced."><SearchSelect value="" options={assets.filter(a=>!form.assignedItems.some(r=>r.key===keyOf(a))).map(a=>({value:keyOf(a),label:a.itemName,sub:(a.serialNumber||'N/A')+' · '+a.quantity+' held'}))} onChange={addAsset} placeholder="Search and add assigned items…"/></Field>:<><Field label="Inventory category"><SearchSelect value={form.category} options={(catalog?.categories||[]).map(c=>({value:c.name,label:c.name}))} onChange={v=>set('category',v)}/></Field><Field label="Inventory item" required><input list="request-items" required maxLength={200} value={form.itemName} onChange={e=>set('itemName',e.target.value)} placeholder="Search or enter item name"/><datalist id="request-items">{(catalog?.items||[]).filter(i=>!form.category||i.category===form.category).map(i=><option key={i._id} value={i.name}/>)}</datalist></Field></>}
+      <Field label="Quantity" required><input type="number" required min="1" max="100" readOnly={needsAsset} value={needsAsset?total:form.quantity} onChange={e=>set('quantity',e.target.value)}/></Field>
+      {needsAsset&&selected.length>0&&<div className="sm:col-span-2 rounded-lg border border-line bg-paper p-3 space-y-2">
+        <div className="flex justify-between items-center"><strong className="text-sm">Selected items</strong><span className="text-xs text-muted">{total} unit(s)</span></div>
+        {selected.map(r=><div key={r.key} className="flex flex-wrap items-center gap-3 border-t border-line pt-2">
+          <div className="flex-1 min-w-[130px]"><strong className="text-sm">{r.asset?.itemName||'Item no longer available'}</strong><div className="text-xs text-muted">{r.asset?.serialNumber||'N/A'} · {r.asset?.quantity||0} held</div></div>
+          <input aria-label="Quantity for selected item" className="w-20 h-9 rounded-md border border-line bg-white px-2" required type="number" min="1" max={r.asset?.quantity||1} value={r.quantity} onChange={e=>setForm(f=>({...f,assignedItems:f.assignedItems.map(x=>x.key===r.key?{...x,quantity:e.target.value}:x)}))}/>
+          <button type="button" className={tw.btnSm} onClick={()=>setForm(f=>({...f,assignedItems:f.assignedItems.filter(x=>x.key!==r.key)}))}>Remove</button>
+        </div>)}
+      </div>}
     </div></section>
     <Field label="Description" required><textarea required rows={3} maxLength={3000} value={form.description} onChange={e=>set('description',e.target.value)} placeholder="Describe what is needed or what is not working"/></Field>
     <Field label="Photo (optional)" hint="JPG, PNG or WebP · max 5 MB"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const f=e.target.files?.[0];if(f?.size>5*1024*1024){e.target.value='';setPhoto(null);setError('Maximum photo size is 5 MB');return}setPhoto(f||null);setError('')}}/></Field>
     {(error||catalogError||deptError)&&<p className="text-danger" role="alert">{error||catalogError?.message||deptError?.message}</p>}
-    <div className={tw.formActions}><button type="button" className={tw.btn} onClick={onClose}>Cancel</button><button className={tw.btnPrimary} disabled={saving||!current}>{saving?'Sending…':'Raise Ticket'}</button></div>
+    <div className={tw.formActions}><button type="button" className={tw.btn} onClick={onClose}>Cancel</button><button className={tw.btnPrimary} disabled={saving||!current||invalidSelection}>{saving?'Sending…':'Raise Ticket'}</button></div>
   </form></Modal>;
 }
 function Details({id,onClose,onChanged}){
@@ -42,7 +67,8 @@ function Details({id,onClose,onChanged}){
   const save=async(status)=>{setBusy(true);setErr('');try{status?await api.updateTicketStatus(id,{status,note}):await api.commentTicket(id,{note});setNote('');setNext('');reload();onChanged()}catch(e){setErr(e.message)}finally{setBusy(false)}};
   return <Modal title={t?.code||'Ticket details'} width={760} onClose={onClose}>{loading?<Empty>Loading…</Empty>:error?<p className="text-danger">{error.message}</p>:t&&<div className="space-y-4">
     <div className="flex justify-between items-start gap-2"><div><h2>{t.itemName} × {t.quantity}</h2><p className="text-muted">{t.type} · {t.departmentName}</p></div>{badge(t.status)}</div>
-    <div className="grid sm:grid-cols-3 gap-3 rounded-xl border border-line p-4">{[['Requested by',t.requesterName],['Assigned to',t.employeeName],['Priority',t.priority],['Category',t.category||'—'],['Raised',fmtDate(t.createdAt)],['Serial number',t.serialNumber||'—']].map(([k,v])=><div key={k}><small className="text-muted">{k}</small><div className="font-medium">{v}</div></div>)}</div>
+    <div className="grid sm:grid-cols-3 gap-3 rounded-xl border border-line p-4">{[['Requested by',t.requesterName],['Assigned to',t.employeeName],['Priority',t.priority],['Category',t.category||'—'],['Raised',fmtDate(t.createdAt)],['Serial number',t.assignedItems?.length>1?'Multiple':t.serialNumber||'—']].map(([k,v])=><div key={k}><small className="text-muted">{k}</small><div className="font-medium">{v}</div></div>)}</div>
+    {!!t.assignedItems?.length&&<section className="rounded-xl border border-line p-4"><h3 className="text-sm font-semibold mb-3">Requested assigned items</h3><div className={tw.tableWrap}><table className={tw.table}><thead><tr><th>Item</th><th>Serial number</th><th>Quantity</th></tr></thead><tbody>{t.assignedItems.map(r=><tr key={r.assignmentKind+':'+r.assignment}><td>{r.itemName}</td><td>{r.serialNumber||'N/A'}</td><td>{r.quantity}</td></tr>)}</tbody></table></div></section>}
     <p className="whitespace-pre-wrap break-words">{t.description}</p>
     {t.attachmentType&&<button className={tw.btn} onClick={()=>api.ticketAttachment(id).catch(e=>setErr(e.message))}>Download photo</button>}
     {ticketHandler&&!scoped&&<div className="flex gap-2 flex-wrap"><Link className={tw.btn} to={`/assignments?department=${t.department}${t.employee?'':'&tab=department'}`}>Manage assignments</Link><Link className={tw.btn} to="/repairs">Manage repairs</Link></div>}

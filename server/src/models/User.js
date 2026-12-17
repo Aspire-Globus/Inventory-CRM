@@ -1,12 +1,14 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
+import {canViewSubscriptions} from '../services/subscriptionAccess.js';
 import { isScoped, ticketPermissionsFor, TICKET_PERMISSION_KEYS, canReceiveNotifications } from '../services/ticketAccess.js';
 export const ROLES = ['Admin', 'Staff', 'Manager', 'Department User'];
 
 // What a Staff user can be allowed to do. Administrators always have everything.
 export const PERMISSIONS = {
   subscriptions: 'View and manage software subscriptions',
+  subscriptionsView: 'View subscriptions',
   inventory: 'Add / edit inventory items, stock and categories',
   departments: 'Add / edit departments',
   employees: 'Add / edit employees',
@@ -51,6 +53,7 @@ userSchema.methods.checkPassword = function (plain) {
 };
 
 userSchema.methods.can = function (perm) {
+  if (perm === 'subscriptionsView') return canViewSubscriptions(this);
   if (perm === 'users') return this.role === 'Admin';
   if (perm === 'notifications') return canReceiveNotifications(this);
   if (TICKET_PERMISSION_KEYS.includes(perm)) return ticketPermissionsFor(this).includes(perm);

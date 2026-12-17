@@ -9,6 +9,7 @@ const schema=new mongoose.Schema({
   createdBy:{type:oid,ref:'User',required:true}, requesterName:String,
   employee:{type:oid,ref:'Employee'}, employeeName:String,
   assignment:{type:oid}, assignmentKind:{type:String,enum:['employee','department']},
+  assignedItems:{type:[{_id:false,assignment:{type:oid,required:true},assignmentKind:{type:String,enum:['employee','department'],required:true},itemName:{type:String,required:true},category:String,serialNumber:String,quantity:{type:Number,min:1,max:100,required:true}}],default:undefined},
   serialNumber:String, category:String, type:{type:String,enum:REQUEST_TYPES,required:true},
   itemName:{type:String,required:true,maxlength:200}, quantity:{type:Number,min:1,max:100,required:true},
   priority:{type:String,enum:PRIORITIES,default:'Normal'},

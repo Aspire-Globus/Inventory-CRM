@@ -45,7 +45,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="assignments" element={<AssignmentWorkspace />} />
             <Route path="department-assignments" element={<LegacyDepartmentAssignments />} />
             <Route path="assignments/new" element={<RequireAuth perm="assignments"><AssignPage /></RequireAuth>} />
-            <Route path="subscriptions" element={<RequireAuth adminOnly><Subscriptions /></RequireAuth>} />
+            <Route path="subscriptions" element={<RequireAuth perm="subscriptionsView"><Subscriptions /></RequireAuth>} />
             <Route path="repairs" element={<Repairs />} />
             <Route path="departments" element={<Departments />} />
             <Route path="reports" element={<Reports />} />

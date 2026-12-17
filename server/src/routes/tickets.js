@@ -1,3 +1,4 @@
+import {resolveTicketItems,ticketItemSummary} from '../services/ticketItems.js';
 import {Router} from 'express';
 import mongoose from 'mongoose';
 import crypto from 'node:crypto';
@@ -38,7 +39,7 @@ router.get('/',asyncHandler(async(req,res)=>{
     if(req.query.from)f.createdAt.$gte=new Date(req.query.from+'T00:00:00+05:30');
     if(req.query.to)f.createdAt.$lt=new Date(new Date(req.query.to+'T00:00:00+05:30').getTime()+86400000);
   }
-  if(req.query.search){const q=new RegExp(escapeRegex(String(req.query.search).slice(0,100)),'i');f.$or=[{code:q},{itemName:q},{departmentName:q},{requesterName:q},{employeeName:q}]}
+  if(req.query.search){const q=new RegExp(escapeRegex(String(req.query.search).slice(0,100)),'i');f.$or=[{code:q},{itemName:q},{departmentName:q},{requesterName:q},{employeeName:q},{'assignedItems.itemName':q},{'assignedItems.serialNumber':q}]}
   const p=pageParams({...req.query,page:req.query.page||1});
   const [rows,total]=await Promise.all([Ticket.find(f).select('-history').sort({createdAt:-1}).skip(p.skip).limit(p.limit).lean(),Ticket.countDocuments(f)]);
   res.json(paged(rows,total,p));
@@ -49,13 +50,12 @@ router.post('/',requireTicketPerm('ticketsRaise'),departmentPhoto,asyncHandler(a
   const {department,employees,assets}=await departmentAssets(req.user,b.department);
   const employee=b.employee?employees.find(e=>String(e._id)===b.employee):null;
   if(b.employee&&!employee)throw new HttpError(400,'Employee is not in this department');
-  const existing=b.assignment?assets.find(a=>String(a._id)===b.assignment&&a.kind===b.assignmentKind):null;
-  if(b.assignment&&!existing)throw new HttpError(400,'Select an assigned item in this department');
-  if(['Repair','Replacement'].includes(type)&&!existing)throw new HttpError(400,'Select the item requiring repair or replacement');
-  if(existing&&String(existing.employee||'')!==String(employee?._id||''))throw new HttpError(400,'Selected item does not belong to the selected employee or department');
-  const itemName=existing?.itemName||text(b.itemName,200),description=text(b.description,3000),quantity=Number(b.quantity);
-  if(!itemName||!description||!Number.isInteger(quantity)||quantity<1||quantity>100||(existing&&quantity>existing.quantity))throw new HttpError(400,'Enter an item, description and valid quantity');
-  const t=await Ticket.create({code:'TKT-'+crypto.randomBytes(6).toString('hex').toUpperCase(),department:department._id,departmentName:department.name,createdBy:req.user._id,requesterName:req.user.name,employee:employee?._id,employeeName:employee?.name||'Department',assignment:existing?._id,assignmentKind:existing?.kind,serialNumber:existing?.serialNumber,category:existing?.category||text(b.category,200),type,priority,itemName,description,quantity,attachment:req.file?.buffer,attachmentType:req.file?.mimetype,history:[{actor:req.user.name,action:'Raised'}]});
+  const assignedItems=resolveTicketItems(b,assets,employee?._id);
+  const first=assignedItems[0];
+  const itemName=first?ticketItemSummary(assignedItems):text(b.itemName,200);
+  const description=text(b.description,3000),quantity=Number(b.quantity);
+  if(!itemName||!description)throw new HttpError(400,'Enter an item and description');
+  const t=await Ticket.create({code:'TKT-'+crypto.randomBytes(6).toString('hex').toUpperCase(),department:department._id,departmentName:department.name,createdBy:req.user._id,requesterName:req.user.name,employee:employee?._id,employeeName:employee?.name||'Department',assignment:assignedItems.length===1?first.assignment:undefined,assignmentKind:assignedItems.length===1?first.assignmentKind:undefined,serialNumber:assignedItems.length===1?first.serialNumber:undefined,assignedItems:assignedItems.length?assignedItems:undefined,category:first?.category||text(b.category,200),type,priority,itemName,description,quantity,attachment:req.file?.buffer,attachmentType:req.file?.mimetype,history:[{actor:req.user.name,action:'Raised'}]});
   await alert(req,t,'ticket_created',t.code+' — '+department.name+' requested '+itemName);
   res.status(201).json({_id:t._id,code:t.code,status:t.status});
 }));

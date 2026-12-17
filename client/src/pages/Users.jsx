@@ -18,6 +18,7 @@ export const PERMISSION_LABELS = {
   delete: 'Delete records (moves them to the Recycle Bin)',
   notifications: 'Receive change notifications',
   recycleBin: 'View and restore from the Recycle Bin (only Administrators can permanently delete)',
+  subscriptionsView: 'View subscriptions',
 };
 const ALL = Object.keys(PERMISSION_LABELS);
 const DEFAULT_STAFF = ['inventory', 'departments', 'employees', 'assignments', 'delete'];
@@ -43,7 +44,7 @@ function UserForm({ initial, onSaved, onCancel }) {
   const togglePerm = (p) =>
     setForm((f) => ({ ...f, permissions: f.permissions.includes(p) ? f.permissions.filter((x) => x !== p) : [...f.permissions, p] }));
   const preset = (kind)=>setForm(f=>({...f,
-    ...(!scoped&&{permissions:kind==='full'?[...ALL]:kind==='standard'?[...DEFAULT_STAFF]:[]}),
+    permissions:scoped ? f.permissions.filter(p=>p!=='subscriptionsView') : kind==='full'?[...ALL]:kind==='standard'?[...DEFAULT_STAFF]:[],
     raiseTickets:kind==='full',
   }));
   const [saving, setSaving] = useState(false);
@@ -123,7 +124,7 @@ function UserForm({ initial, onSaved, onCancel }) {
             </div>
           </div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 max-sm:grid-cols-1">
-            {!scoped&&ALL.map(p=><label key={p} className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
+            {ALL.filter(p=>!scoped||p==='subscriptionsView').map(p=><label key={p} className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
               <input type="checkbox" checked={form.permissions.includes(p)} onChange={()=>togglePerm(p)}/>
               <span>{PERMISSION_LABELS[p]}</span>
             </label>)}
