@@ -27,9 +27,9 @@ export function BrandMark({ className = '', dark = true }) {
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
-  { to: '/departments', label: 'Departments', icon: 'building' },
   { to: '/inventory', label: 'Inventory', icon: 'box' },
   { to: '/assignments', label: 'Assignments', icon: 'clipboard' },
+  { to: '/departments', label: 'Departments', icon: 'building' },
   { to: '/repairs', label: 'Repairs', icon: 'wrench', badge: 'repairs' },
   { to: '/subscriptions', label: 'Subscriptions', icon: 'clipboard', perm:'subscriptionsView' },
   { to: '/tickets', label: 'Tickets', icon: 'clipboard', perm:'ticketsView' },

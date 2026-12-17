@@ -80,6 +80,7 @@ export const api = {
   // Recycle Bin (admin)
   trash: (params) => request('/trash', { params }),
   restoreTrash: (id) => request(`/trash/${id}/restore`, { method: 'POST' }),
+  purgeTrashBulk: (ids) => request('/trash/bulk', { method: 'DELETE', body: { ids } }),
   purgeTrash: (id) => request(`/trash/${id}`, { method: 'DELETE' }),
   emptyTrash: () => request('/trash', { method: 'DELETE' }),
 
@@ -132,6 +133,7 @@ export const api = {
   repair: (id) => request(`/repairs/${id}`),
   repairSummary: () => request('/repairs/summary'),
   repairOptions: () => request('/repairs/options'),
+  deleteRepairVendor: (name) => request('/repairs/vendors', { method: 'DELETE', body: { name } }),
   repairVendorDirectory: () => request('/repairs/vendor-directory'),
   updateRepairVendor: (id, body) => request(`/repairs/vendors/${id}`, { method: 'PATCH', body }),
   repairVendors: () => request('/repairs/vendors'),

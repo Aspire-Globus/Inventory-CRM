@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
+import RepairVendor from '../models/RepairVendor.js';
+import { bulkTrashIds } from '../services/vendorDirectory.js';
 import Repair from '../models/Repair.js';
 import Subscription from '../models/Subscription.js';
 import Trash from '../models/Trash.js';
@@ -13,7 +16,7 @@ import { requireAdmin } from '../middleware/auth.js';
 
 // Mounted behind requireAuth + requirePerm(...)
 const router = Router();
-const MODELS = { Item, Department, Employee, User, Category, Repair, Subscription };
+const MODELS = { Item, Department, Employee, User, Category, Repair, Subscription, Vendor: RepairVendor };
 const DAY = 24 * 60 * 60 * 1000;
 
 router.get(
@@ -40,6 +43,7 @@ router.get(
 );
 
 function summarize(kind, d = {}) {
+  if (kind === 'Vendor') return [d.phone, d.email].filter(Boolean).join(' · ');
   if (kind === 'Subscription') return [d.plan, d.currency, d.amount, d.cycle].filter(x => x != null).join(' · ');
   if (kind === 'Repair') return [d.status, d.damageType, d.repair?.vendor].filter(Boolean).join(' · ');
   if (kind === 'Item') return [d.category, d.brand, d.model, `Total ${d.totalQuantity ?? 0}`].filter(Boolean).join(' · ');
@@ -58,14 +62,29 @@ router.post(
     if (['Item','Repair','Subscription','User'].includes(t.kind) && req.user.role !== 'Admin') throw new HttpError(403, 'Only administrators can restore this record');
     if (t.kind === 'Repair' && !(await Item.exists({_id:t.data.item}))) throw new HttpError(409,'Restore the linked inventory item first');
     const Model = MODELS[t.kind];
-    if (await Model.exists({ _id: t.originalId })) throw new HttpError(409, `${t.kind} already exists`);
+    if (t.kind === 'Vendor') {
+      const session = await mongoose.startSession();
+      try {
+        await session.withTransaction(async () => {
+          const entry = await Trash.findById(t._id).session(session);
+          if (!entry) throw new HttpError(404, 'Vendor is no longer in the Recycle Bin');
+          const result = await RepairVendor.replaceOne(
+            { _id: entry.originalId, deletedAt: { $ne: null } },
+            { ...entry.data, updatedAt: new Date() }, { session, runValidators: true }
+          );
+          if (!result.matchedCount) throw new HttpError(409, 'Vendor already exists or its archive is missing');
+          await Trash.deleteOne({ _id: entry._id }, { session });
+        });
+      } finally { await session.endSession(); }
+    } else {
+      if (await Model.exists({ _id: t.originalId })) throw new HttpError(409, `${t.kind} already exists`);
+      if (t.kind === 'Employee' && t.data.department && !(await Department.exists({ _id: t.data.department })))
+        throw new HttpError(400, 'This employee’s department was also deleted — restore the department first');
 
-    if (t.kind === 'Employee' && t.data.department && !(await Department.exists({ _id: t.data.department })))
-      throw new HttpError(400, 'This employee’s department was also deleted — restore the department first');
-
-    // Insert the original document as-is (keeps the same _id so history links work)
-    await Model.collection.insertOne({ ...t.data, updatedAt: new Date() });
-    await t.deleteOne();
+      // Insert the original document as-is (keeps the same _id so history links work)
+      await Model.collection.insertOne({ ...t.data, updatedAt: new Date() });
+      await t.deleteOne();
+    }
 
     await notify(req, {
       action: 'restored',
@@ -78,6 +97,17 @@ router.post(
     res.json({ ok: true });
   })
 );
+
+// Permanently delete selected entries — never affects unselected records.
+router.delete('/bulk', requireAdmin, asyncHandler(async (req, res) => {
+  const ids = bulkTrashIds(req.body?.ids);
+  const { deletedCount } = await Trash.deleteMany({ _id: { $in: ids } });
+  if (deletedCount) await notify(req, {
+    action: 'purged', entity: 'Recycle Bin',
+    message: `${req.user.name} permanently deleted ${deletedCount} selected Recycle Bin record(s)`,
+  });
+  res.json({ ok: true, deletedCount });
+}));
 
 // Permanently delete one entry — Administrators only (Staff can soft-delete and restore)
 router.delete(

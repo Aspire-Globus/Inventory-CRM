@@ -2,11 +2,13 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import Repair, { DAMAGE_TYPES, REPAIR_BY } from '../models/Repair.js';
 import RepairVendor from '../models/RepairVendor.js';
+import Trash from '../models/Trash.js';
+import { vendorKey, mergeVendorOptions, vendorContactFields, vendorTombstone } from '../services/vendorDirectory.js';
 import Assignment from '../models/Assignment.js';
 import Item from '../models/Item.js';
 import { returnItem } from '../services/stock.js';
 import { closeRepair, details, recordFromReturn, recordFromStock, sendToRepair } from '../services/repairs.js';
-import { notify } from '../services/audit.js';
+import { notify, actorOf, TRASH_DAYS } from '../services/audit.js';
 import { repairPhoto } from '../middleware/upload.js';
 import { DEFAULT_ITEM_IMAGE } from '../utils/urls.js';
 import { asyncHandler, escapeRegex, fmtDay, HttpError, pageParams, paged } from '../utils/http.js';
@@ -94,21 +96,13 @@ router.get(
 );
 
 // Saved repair vendors and all previously used vendors (including retry history).
-const vendorKey = (name) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 async function vendorOptions() {
   const [saved, current, attempts] = await Promise.all([
     RepairVendor.find().lean(),
     Repair.distinct('repair.vendor'),
     Repair.distinct('attempts.vendor'),
   ]);
-  const map = new Map();
-  for (const v of saved) map.set(vendorKey(v.name), v);
-  for (const name of [...current, ...attempts]) {
-    if (typeof name !== 'string' || !name.trim()) continue;
-    const key = vendorKey(name);
-    if (!map.has(key)) map.set(key, { name: name.trim() });
-  }
-  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return mergeVendorOptions(saved, [...current, ...attempts]);
 }
 router.get('/vendors', asyncHandler(async (req, res) => {
   res.json((await vendorOptions()).filter(v => v.active !== false).map(v => ({ name: v.name })));
@@ -157,6 +151,22 @@ router.post('/vendors', asyncHandler(async (req, res) => {
   if (!name || name.length > 200) throw new HttpError(400, 'Vendor name must contain 1–200 characters');
   const normalizedName = vendorKey(name);
   const fields = vendorDetails(req.body);
+  const stored = await RepairVendor.findOne({ normalizedName }).lean();
+  if (stored?.deletedAt) {
+    if (await Trash.exists({ kind: 'Vendor', originalId: stored._id })) {
+      throw new HttpError(409, 'Vendor is in the Recycle Bin. Restore it first.');
+    }
+    // After the Recycle Bin entry has expired or been purged, an explicit Add
+    // may reuse the name, but no old contact details are restored.
+    const reset = Object.fromEntries(vendorContactFields.map(key => [key, '']));
+    const vendor = await RepairVendor.findOneAndUpdate(
+      { _id: stored._id, deletedAt: stored.deletedAt },
+      { $set: { ...reset, active: true, ...fields, name }, $unset: { deletedAt: '' } },
+      { new: true, runValidators: true }
+    );
+    if (!vendor) throw new HttpError(409, 'Vendor changed. Refresh and try again.');
+    return res.status(201).json(vendor);
+  }
   const existing = (await vendorOptions()).find(v => vendorKey(v.name) === normalizedName);
   // Keep the existing inline dropdown's idempotent create behavior. Directory edits are explicit.
   if (existing?._id && !req.body.directory) return res.json({ name: existing.name });
@@ -165,6 +175,7 @@ router.post('/vendors', asyncHandler(async (req, res) => {
     const vendor = await RepairVendor.findOneAndUpdate({ normalizedName }, {
       $setOnInsert: { name: existing?.name || name, normalizedName, ...fields },
     }, { upsert: true, new: true, runValidators: true });
+    if (vendor.deletedAt) throw new HttpError(409, 'Vendor was deleted. Refresh and try again.');
     res.status(201).json(vendor);
   } catch (err) {
     if (err.code !== 11000) throw err;
@@ -173,9 +184,45 @@ router.post('/vendors', asyncHandler(async (req, res) => {
 }));
 router.patch('/vendors/:id', asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid vendor ID');
-  const vendor = await RepairVendor.findByIdAndUpdate(req.params.id, { $set: vendorDetails(req.body || {}) }, { new: true, runValidators: true });
+  const vendor = await RepairVendor.findOneAndUpdate({ _id: req.params.id, deletedAt: null }, { $set: vendorDetails(req.body || {}) }, { new: true, runValidators: true });
   if (!vendor) throw new HttpError(404, 'Vendor not found');
   res.json(vendor);
+}));
+
+// Delete a directory entry, not its repair records. The existing inventory
+// and delete permissions are enforced by the /api/repairs route mount.
+router.delete('/vendors', asyncHandler(async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  if (!name || name.length > 200) throw new HttpError(400, 'Invalid vendor name');
+  const normalizedName = vendorKey(name);
+  await RepairVendor.init();
+  const session = await mongoose.startSession();
+  let removed;
+  try {
+    removed = await session.withTransaction(async () => {
+      let vendor = await RepairVendor.findOne({ normalizedName }).session(session);
+      if (vendor?.deletedAt) throw new HttpError(404, 'Vendor has already been deleted');
+      if (!vendor) {
+        // Older installations derive some vendors from repair history alone.
+        const current = await Repair.distinct('repair.vendor').session(session);
+        const attempts = await Repair.distinct('attempts.vendor').session(session);
+        const historical = [...current, ...attempts].find(v => typeof v === 'string' && vendorKey(v) === normalizedName);
+        if (!historical) throw new HttpError(404, 'Vendor not found');
+        [vendor] = await RepairVendor.create([{ name: historical.trim(), normalizedName }], { session });
+      }
+      const snapshot = vendor.toObject();
+      await Trash.create([{
+        kind: 'Vendor', originalId: vendor._id, name: vendor.name,
+        data: snapshot, deletedBy: actorOf(req),
+        expiresAt: new Date(Date.now() + TRASH_DAYS * 86400000),
+      }], { session });
+      await RepairVendor.updateOne({ _id: vendor._id }, vendorTombstone(new Date()), { session });
+      return snapshot;
+    });
+  } finally { await session.endSession(); }
+  await notify(req, { action: 'deleted', entity: 'Vendor', entityId: removed._id, entityName: removed.name,
+    message: `${req.user.name} moved vendor "${removed.name}" to the Recycle Bin` });
+  res.json({ ok: true });
 }));
 
 // GET /api/repairs?status=Damaged|In repair|Repaired|Scrapped&department=<id>&search=&page=&limit=

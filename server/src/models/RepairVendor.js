@@ -8,6 +8,7 @@ const schema = new mongoose.Schema({
   address: { type: String, trim: true, default: '', maxlength: 1000 },
   notes: { type: String, trim: true, default: '', maxlength: 2000 },
   active: { type: Boolean, default: true },
+  deletedAt: { type: Date },
   normalizedName: { type: String, required: true, unique: true },
 }, { timestamps: true });
 
