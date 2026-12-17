@@ -67,7 +67,7 @@ export function AuthProvider({ children }) {
   const isAdmin = user?.role === 'Admin';
   const can = (perm) => Boolean(user) && (isAdmin || (perm !== 'subscriptions' && (user.effectivePermissions || user.permissions || []).includes(perm)));
   const scoped = ['Manager','Department User'].includes(user?.role);
-  const value = { user, setUser, ready, login, logout, isAdmin, can, scoped, ticketHandler: isAdmin || user?.ticketHandler === true };
+  const value = { user, setUser, ready, login, logout, isAdmin, can, scoped, ticketHandler: can('ticketsManage') };
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
 

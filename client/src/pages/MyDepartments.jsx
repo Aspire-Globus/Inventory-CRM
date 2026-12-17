@@ -6,7 +6,7 @@ import {Field,Empty,useAsync} from '../components/ui.jsx';
 import SearchSelect from '../components/SearchSelect.jsx';
 import {tw} from '../components/tw.js';
 export default function MyDepartments(){
-  const {user,scoped}=useAuth();
+  const {user,scoped,can}=useAuth();
   const scopeKey=(user?.departmentIds||[]).join(',');
   const {data:departments,loading,error}=useAsync(api.myDepartments,[scopeKey]);
   const [dept,setDept]=useState(''),[search,setSearch]=useState(''),[kind,setKind]=useState('All');
@@ -15,7 +15,7 @@ export default function MyDepartments(){
   const authorized=!scoped||(user.departmentIds||[]).includes(dept);
   const assets=authorized&&data?.department?._id===dept?data.assets:[];
   const rows=assets.filter(a=>(kind==='All'||a.kind===kind)&&[a.itemName,a.category,a.employeeName,a.serialNumber,a.location].join(' ').toLowerCase().includes(search.toLowerCase()));
-  return <><div className={tw.pageHead}><h1>My Department</h1><Link className={tw.btnPrimary} to={'/tickets?raise=1&department='+dept}>+ Raise Ticket</Link></div>
+  return <><div className={tw.pageHead}><h1>My Department</h1>{can('ticketsRaise')&&<Link className={tw.btnPrimary} to={'/tickets?raise=1&department='+dept}>+ Raise Ticket</Link>}</div>
     {(error||assetError)&&<p className="text-danger">{(error||assetError).message}</p>}
     <div className={tw.cardPad}><div className="grid sm:grid-cols-3 gap-3 items-end"><Field label="Department"><SearchSelect value={dept} onChange={setDept} options={(departments||[]).map(d=>({value:d._id,label:d.name}))} loading={loading}/></Field><Field label="Assignment type"><select value={kind} onChange={e=>setKind(e.target.value)}><option>All</option><option value="employee">Employee assignments</option><option value="department">Department assignments</option></select></Field><Field label="Search assigned items"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Item, employee or serial…"/></Field></div></div>
     <div className="grid sm:grid-cols-3 gap-3">{[['Employees',authorized&&data?.department?._id===dept?data.employees.length:0],['Employee items',assets.filter(a=>a.kind==='employee').reduce((n,a)=>n+a.quantity,0)],['Department items',assets.filter(a=>a.kind==='department').reduce((n,a)=>n+a.quantity,0)]].map(([label,n])=><div className={tw.cardPad} key={label}><p className="text-muted text-sm">{label}</p><strong className="text-2xl text-brand">{n}</strong></div>)}</div>

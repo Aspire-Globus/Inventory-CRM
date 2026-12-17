@@ -6,10 +6,12 @@ import Category from '../models/Category.js';
 import Item from '../models/Item.js';
 import {departmentPhoto} from '../middleware/departmentUpload.js';
 import {departmentAssets,allowedDepartments} from './scopedInventory.js';
-import {isTicketHandler,ticketScope,TICKET_STATUSES,TICKET_TRANSITIONS} from '../services/ticketAccess.js';
+import {canTicket,isTicketHandler,ticketScope,TICKET_STATUSES,TICKET_TRANSITIONS} from '../services/ticketAccess.js';
 import {asyncHandler,HttpError,escapeRegex,pageParams,paged} from '../utils/http.js';
 import {notify} from '../services/audit.js';
 const router=Router();
+const requireTicketPerm=perm=>(req,res,next)=>canTicket(req.user,perm)?next():next(new HttpError(403,'You do not have permission for this ticket action'));
+router.use(requireTicketPerm('ticketsView'));
 const text=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
 const scopedTicket=async(req,extra={})=>{
   if(!mongoose.isValidObjectId(req.params.id))throw new HttpError(404,'Ticket not found');
@@ -41,7 +43,7 @@ router.get('/',asyncHandler(async(req,res)=>{
   const [rows,total]=await Promise.all([Ticket.find(f).select('-history').sort({createdAt:-1}).skip(p.skip).limit(p.limit).lean(),Ticket.countDocuments(f)]);
   res.json(paged(rows,total,p));
 }));
-router.post('/',departmentPhoto,asyncHandler(async(req,res)=>{
+router.post('/',requireTicketPerm('ticketsRaise'),departmentPhoto,asyncHandler(async(req,res)=>{
   const b=req.body, type=b.type, priority=b.priority;
   if(!REQUEST_TYPES.includes(type)||!PRIORITIES.includes(priority))throw new HttpError(400,'Select a valid request type and priority');
   const {department,employees,assets}=await departmentAssets(req.user,b.department);
@@ -72,7 +74,7 @@ router.patch('/:id/status',asyncHandler(async(req,res)=>{
   await alert(req,updated,'ticket_updated',updated.code+' — '+status);
   res.json(updated);
 }));
-router.post('/:id/comments',asyncHandler(async(req,res)=>{
+router.post('/:id/comments',requireTicketPerm('ticketsComment'),asyncHandler(async(req,res)=>{
   const t=await scopedTicket(req),note=text(req.body.note,2000);
   if(!note)throw new HttpError(400,'Enter a comment');
   await Ticket.updateOne({_id:t._id},{$push:{history:{actor:req.user.name,action:'Comment',note,at:new Date()}}});

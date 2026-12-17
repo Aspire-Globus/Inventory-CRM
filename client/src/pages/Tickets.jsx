@@ -38,7 +38,7 @@ function Raise({initialDept,onClose,onSaved}){
   </form></Modal>;
 }
 function Details({id,onClose,onChanged}){
-  const {ticketHandler,scoped}=useAuth();const {data:t,loading,error,reload}=useAsync(()=>api.ticket(id),[id]);const [note,setNote]=useState(''),[next,setNext]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+  const {ticketHandler,scoped,can}=useAuth();const {data:t,loading,error,reload}=useAsync(()=>api.ticket(id),[id]);const [note,setNote]=useState(''),[next,setNext]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('');
   const save=async(status)=>{setBusy(true);setErr('');try{status?await api.updateTicketStatus(id,{status,note}):await api.commentTicket(id,{note});setNote('');setNext('');reload();onChanged()}catch(e){setErr(e.message)}finally{setBusy(false)}};
   return <Modal title={t?.code||'Ticket details'} width={760} onClose={onClose}>{loading?<Empty>Loading…</Empty>:error?<p className="text-danger">{error.message}</p>:t&&<div className="space-y-4">
     <div className="flex justify-between items-start gap-2"><div><h2>{t.itemName} × {t.quantity}</h2><p className="text-muted">{t.type} · {t.departmentName}</p></div>{badge(t.status)}</div>
@@ -47,25 +47,26 @@ function Details({id,onClose,onChanged}){
     {t.attachmentType&&<button className={tw.btn} onClick={()=>api.ticketAttachment(id).catch(e=>setErr(e.message))}>Download photo</button>}
     {ticketHandler&&!scoped&&<div className="flex gap-2 flex-wrap"><Link className={tw.btn} to={`/assignments?department=${t.department}${t.employee?'':'&tab=department'}`}>Manage assignments</Link><Link className={tw.btn} to="/repairs">Manage repairs</Link></div>}
     <section className="border border-line rounded-xl p-4"><h3 className="mb-3">Updates</h3><div className="space-y-3 max-h-60 overflow-auto">{t.history.map((h,i)=><div key={i} className="border-l-2 border-brand pl-3"><strong>{h.action}</strong> <small className="text-muted">{h.actor} · {fmtDate(h.at)}</small><p className="whitespace-pre-wrap break-words">{h.note}</p></div>)}</div></section>
-    <Field label="Comment / update note" required><textarea rows={2} maxLength={2000} value={note} onChange={e=>setNote(e.target.value)}/></Field>
+    {(can('ticketsComment')||ticketHandler)&&<Field label="Comment / update note" required><textarea rows={2} maxLength={2000} value={note} onChange={e=>setNote(e.target.value)}/></Field>}
     {ticketHandler&&NEXT[t.status]?.length>0&&<Field label="Change status"><select value={next} onChange={e=>setNext(e.target.value)}><option value="">Select status</option>{NEXT[t.status].map(s=><option key={s}>{s}</option>)}</select></Field>}
     {err&&<p className="text-danger">{err}</p>}
-    <div className={tw.formActions}><button className={tw.btn} disabled={busy||!note.trim()} onClick={()=>save('')}>Add Comment</button>{ticketHandler&&next&&<button className={tw.btnPrimary} disabled={busy||!note.trim()} onClick={()=>save(next)}>Update Status</button>}</div>
+    <div className={tw.formActions}>{can('ticketsComment')&&<button className={tw.btn} disabled={busy||!note.trim()} onClick={()=>save('')}>Add Comment</button>}{ticketHandler&&next&&<button className={tw.btnPrimary} disabled={busy||!note.trim()} onClick={()=>save(next)}>Update Status</button>}</div>
   </div>}</Modal>;
 }
 export default function Tickets(){
+  const {can}=useAuth();
   const [params,setParams]=useSearchParams();const [status,setStatus]=useState(''),[search,setSearch]=useState(''),[priority,setPriority]=useState(''),[type,setType]=useState(''),[page,setPage]=useState(1);
   const [department,setDepartment]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState('');
   const {data:catalog}=useAsync(api.ticketOptions);
   const {data,loading,error,reload}=useAsync(()=>api.tickets({status,search,priority,type,department,from,to,page,limit:25}),[status,search,priority,type,department,from,to,page]);
   const setFilter=(fn,v)=>{fn(v);setPage(1)};
   const close=()=>setParams({}, {replace:true});
-  return <><div className={tw.pageHead}><div><h1>Tickets</h1><p className="text-muted">Inventory requests, replacements and repairs</p></div><button className={tw.btnPrimary} onClick={()=>setParams({raise:'1'})}>+ Raise Ticket</button></div>
+  return <><div className={tw.pageHead}><div><h1>Tickets</h1><p className="text-muted">Inventory requests, replacements and repairs</p></div>{can('ticketsRaise')&&<button className={tw.btnPrimary} onClick={()=>setParams({raise:'1'})}>+ Raise Ticket</button>}</div>
     <section className={tw.card}><div className="flex flex-wrap gap-2 p-4 border-b border-line">{['',...STATUS].map(s=><button key={s} onClick={()=>setFilter(setStatus,s)} className={s===status?tw.btnPrimary:tw.btn}>{s||'All Tickets'}</button>)}</div>
       <div className="grid md:grid-cols-3 gap-3 p-4"><Field label="Search tickets"><input value={search} onChange={e=>setFilter(setSearch,e.target.value)} placeholder="Ticket, item, department…"/></Field><Field label="Priority"><SearchSelect value={priority} onChange={v=>setFilter(setPriority,v)} options={[{value:'',label:'All priorities'},...options(PRIORITIES)]}/></Field><Field label="Request type"><SearchSelect value={type} onChange={v=>setFilter(setType,v)} options={[{value:'',label:'All types'},...options(TYPES)]}/></Field><Field label="Department"><SearchSelect value={department} onChange={v=>setFilter(setDepartment,v)} options={[{value:'',label:'All departments'},...(catalog?.departments||[]).map(d=>({value:d._id,label:d.name}))]}/></Field><Field label="From date"><input type="date" value={from} onChange={e=>setFilter(setFrom,e.target.value)}/></Field><Field label="To date"><input type="date" min={from||undefined} value={to} onChange={e=>setFilter(setTo,e.target.value)}/></Field></div>
       {loading?<Empty>Loading tickets…</Empty>:error?<p className="p-4 text-danger">{error.message}</p>:!data?.data?.length?<Empty>No tickets found.</Empty>:<div className={tw.tableWrap}><table className={tw.table}><thead><tr>{['Ticket','Department','Request','Quantity','Priority','Status','Raised','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{data.data.map(t=><tr key={t._id}><td><strong>{t.code}</strong><small className="block text-muted">{t.requesterName}</small></td><td>{t.departmentName}</td><td><strong>{t.itemName}</strong><small className="block text-muted">{t.type}</small></td><td>{t.quantity}</td><td>{badge(t.priority)}</td><td>{badge(t.status)}</td><td>{fmtDate(t.createdAt)}</td><td><button className={tw.btnSm} onClick={()=>setParams({open:t._id})}>View</button></td></tr>)}</tbody></table></div>}
       <div className="p-4 flex justify-end gap-2 items-center"><span className="text-muted text-sm">{data?.total||0} tickets · Page {page} of {data?.totalPages||1}</span><button className={tw.btnSm} disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><button className={tw.btnSm} disabled={page>=(data?.totalPages||1)} onClick={()=>setPage(p=>p+1)}>Next</button></div></section>
-      {params.get('raise')==='1'&&<Raise initialDept={params.get('department')} onClose={close} onSaved={()=>{close();setPage(1);reload()}}/>}
+      {can('ticketsRaise')&&params.get('raise')==='1'&&<Raise initialDept={params.get('department')} onClose={close} onSaved={()=>{close();setPage(1);reload()}}/>}
       {params.get('open')&&<Details key={params.get('open')} id={params.get('open')} onClose={close} onChanged={reload}/>}
   </>;
 }

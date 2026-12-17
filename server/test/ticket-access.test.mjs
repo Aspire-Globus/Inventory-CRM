@@ -28,3 +28,38 @@ test('terminal ticket states cannot be modified',()=>{
   assert.deepEqual(TICKET_TRANSITIONS.Rejected,[]);
   assert.ok(TICKET_TRANSITIONS.Open.includes('Approved'));
 });
+
+import {canTicket,ticketPermissionsFor,canReceiveNotifications} from '../src/services/ticketAccess.js';
+test('explicit empty settings override legacy IT flag',()=>{
+  const u={role:'Staff',ticketHandler:true,ticketPermissions:[]};
+  assert.equal(isTicketHandler(u),false);
+  assert.equal(canTicket(u,'ticketsView'),false);
+  assert.deepEqual(ticketScope(u),{_id:{$exists:false}});
+  assert.equal(canReceiveNotifications(u),false);
+});
+test('view-only access cannot raise, manage, comment or receive ticket notifications',()=>{
+  const u={...manager,ticketPermissions:['ticketsView']};
+  assert.deepEqual(ticketScope(u),{department:{$in:['IT']}});
+  for(const p of ['ticketsRaise','ticketsManage','ticketsComment','ticketsNotifications'])assert.equal(canTicket(u,p),false);
+});
+test('ticket view is required for other permissions',()=>{
+  assert.deepEqual(ticketPermissionsFor({...manager,ticketPermissions:['ticketsRaise','ticketsManage','ticketsNotifications']}),[]);
+});
+test('ticket notifications can be disabled independently of IT management',()=>{
+  const u={...manager,ticketPermissions:['ticketsView','ticketsManage']};
+  assert.equal(isTicketHandler(u),true);
+  assert.deepEqual(ticketScope(u),{});
+  assert.deepEqual(ticketNotificationScope(u),{_id:{$exists:false}});
+  assert.equal(canViewDepartment(u,'HR'),false);
+});
+test('legacy audit notification permission is independent of ticket notifications',()=>{
+  const u={role:'Staff',permissions:['notifications'],ticketPermissions:[]};
+  assert.equal(canReceiveNotifications(u),true);
+  assert.deepEqual(ticketNotificationScope(u),{_id:{$exists:false}});
+  assert.equal(canReceiveNotifications({...u,role:'Manager'}),false);
+});
+test('administrator always has every ticket permission',()=>{
+  const u={role:'Admin',ticketPermissions:[]};
+  assert.equal(ticketPermissionsFor(u).length,5);
+  assert.equal(canReceiveNotifications(u),true);
+});

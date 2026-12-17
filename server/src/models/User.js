@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
-import { isScoped } from '../services/ticketAccess.js';
+import { isScoped, ticketPermissionsFor, TICKET_PERMISSION_KEYS, canReceiveNotifications } from '../services/ticketAccess.js';
 export const ROLES = ['Admin', 'Staff', 'Manager', 'Department User'];
 
 // What a Staff user can be allowed to do. Administrators always have everything.
@@ -27,7 +27,8 @@ const userSchema = new mongoose.Schema(
     role: { type: String, enum: ROLES, default: 'Staff' },
     permissions: { type: [{ type: String, enum: ALL_PERMISSIONS }], default: () => [...DEFAULT_STAFF_PERMISSIONS] },
     departmentIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Department' }],
-    ticketHandler: { type: Boolean, default: false },
+    ticketHandler: { type: Boolean, default: false }, // legacy compatibility
+    ticketPermissions: { type: [{type:String,enum:TICKET_PERMISSION_KEYS}], default: undefined },
     phone: { type: String, trim: true, default: '' },
     designation: { type: String, trim: true, default: '' },
     status: { type: String, enum: ['Active', 'Inactive'], default: 'Active' },
@@ -50,16 +51,17 @@ userSchema.methods.checkPassword = function (plain) {
 };
 
 userSchema.methods.can = function (perm) {
-  if (isScoped(this)) return perm === 'notifications';
-  if (perm === 'notifications') return true; // ticket notifications for every login
+  if (perm === 'notifications') return canReceiveNotifications(this);
+  if (TICKET_PERMISSION_KEYS.includes(perm)) return ticketPermissionsFor(this).includes(perm);
+  if (isScoped(this)) return false;
   return this.role === 'Admin' || (perm !== 'subscriptions' && (this.permissions || []).includes(perm));
 };
 
 userSchema.methods.toJSON = function () {
   const o = this.toObject();
   delete o.password;
-  // What the app should actually allow (Admin = everything)
-  o.effectivePermissions = this.role === 'Admin' ? ALL_PERMISSIONS : isScoped(this) ? ['notifications'] : [...new Set(['notifications', ...(this.permissions || []).filter(p => p !== 'subscriptions')])];
+  o.effectiveTicketPermissions = ticketPermissionsFor(this);
+  o.effectivePermissions = [...ALL_PERMISSIONS,...TICKET_PERMISSION_KEYS].filter(p=>this.can(p));
   return o;
 };
 

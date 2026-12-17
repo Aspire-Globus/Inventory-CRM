@@ -21,6 +21,14 @@ export const PERMISSION_LABELS = {
   users: 'Manage Staff login accounts',
 };
 const ALL = Object.keys(PERMISSION_LABELS);
+const TICKET_LABELS={
+  ticketsView:'View tickets',
+  ticketsRaise:'Raise tickets',
+  ticketsComment:'Add ticket comments',
+  ticketsManage:'Manage all tickets (IT handler)',
+  ticketsNotifications:'Receive ticket notifications',
+};
+const STANDARD_TICKETS=['ticketsView','ticketsRaise','ticketsComment','ticketsNotifications'];
 const DEFAULT_STAFF = ['inventory', 'departments', 'employees', 'assignments', 'delete'];
 
 function UserForm({ initial, onSaved, onCancel }) {
@@ -33,7 +41,7 @@ function UserForm({ initial, onSaved, onCancel }) {
     email: initial?.email || '',
     role: initial?.role || 'Staff',
     departmentIds: initial?.departmentIds || [],
-    ticketHandler: initial?.ticketHandler || false,
+    ticketPermissions: initial?.effectiveTicketPermissions || initial?.ticketPermissions || [...STANDARD_TICKETS,...(initial?.ticketHandler?['ticketsManage']:[])],
     status: initial?.status || 'Active',
     designation: initial?.designation || '',
     phone: initial?.phone || '',
@@ -43,6 +51,16 @@ function UserForm({ initial, onSaved, onCancel }) {
   const scoped=['Manager','Department User'].includes(form.role);
   const togglePerm = (p) =>
     setForm((f) => ({ ...f, permissions: f.permissions.includes(p) ? f.permissions.filter((x) => x !== p) : [...f.permissions, p] }));
+  const toggleTicketPerm = p=>setForm(f=>{
+    const had=f.ticketPermissions.includes(p);
+    if(p==='ticketsView'&&had)return {...f,ticketPermissions:[]};
+    const next=had?f.ticketPermissions.filter(k=>k!==p):[...new Set([...f.ticketPermissions,'ticketsView',p])];
+    return {...f,ticketPermissions:next};
+  });
+  const preset = (kind)=>setForm(f=>({...f,
+    ...(!scoped&&{permissions:kind==='full'?[...ALL]:kind==='standard'?[...DEFAULT_STAFF]:[]}),
+    ...(isAdmin&&{ticketPermissions:kind==='view'?['ticketsView']:[...STANDARD_TICKETS]}),
+  }));
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -51,7 +69,7 @@ function UserForm({ initial, onSaved, onCancel }) {
     setSaving(true);
     try {
       const body = { ...form };
-      if(!isAdmin){delete body.departmentIds;delete body.ticketHandler;}
+      if(!isAdmin){delete body.departmentIds;delete body.ticketPermissions;}
       if(scoped && !form.departmentIds.length)throw new Error('Select at least one department');
       if (editing && !body.password) delete body.password;
       editing ? await api.updateUser(initial._id, body) : await api.createUser(body);
@@ -74,7 +92,7 @@ function UserForm({ initial, onSaved, onCancel }) {
           <input type="email" value={form.email} onChange={set('email')} required />
         </Field>
         <Field label="Role" required>
-          <select value={form.role} onChange={set('role')} disabled={!isAdmin && (initial?.role === 'Admin'||scoped||initial?.ticketHandler)}>
+          <select value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value,ticketPermissions:[...STANDARD_TICKETS]}))} disabled={!isAdmin && (initial?.role === 'Admin'||scoped||initial?.ticketHandler)}>
             {(isAdmin || initial?.role === 'Admin') && <option value="Admin">Administrator</option>}
             <option value="Staff">Staff</option>
             {(isAdmin||scoped)&&<><option value="Manager">Manager</option><option value="Department User">Department User</option></>}
@@ -105,30 +123,37 @@ function UserForm({ initial, onSaved, onCancel }) {
         <div className="flex flex-wrap gap-2">{form.departmentIds.map(id=><button key={id} type="button" className={tw.btnSm} onClick={()=>setForm(f=>({...f,departmentIds:f.departmentIds.filter(x=>x!==id)}))}>{(departments||[]).find(d=>d._id===id)?.name||id} ×</button>)}</div>
         <p className="text-xs text-muted">Read-only assigned inventory and ticket requests, limited to selected departments.</p>
       </div>}
-      {isAdmin && form.role!=='Admin' && <label className="flex gap-3 items-start rounded-lg border border-line p-3"><input type="checkbox" checked={form.ticketHandler} onChange={e=>setForm(f=>({...f,ticketHandler:e.target.checked}))}/><span><strong>IT ticket handler</strong><small className="block text-muted">Receive and manage all department tickets. Enable for the IT person responsible for inventory requests.</small></span></label>}
       {form.role === 'Admin' ? (
         <div className="bg-paper border border-line rounded-lg px-3 py-2.5 text-[13px] text-muted [&_strong]:text-ink">
           <strong>Administrator</strong> has every permission, including managing other Administrators.
         </div>
-      ) : scoped ? null : (
-        <div className="flex flex-col gap-3 p-3.5 border border-line rounded-xl">
-          <div className="flex flex-wrap items-center justify-between gap-2.5 [&_.link-btn]:!m-0 [&_.link-btn]:text-[13px]">
+      ) : (
+        <div className="flex flex-col gap-4 p-4 border border-line rounded-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <strong>Permissions</strong>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <button type="button" className={tw.linkBtn} onClick={() => setForm((f) => ({ ...f, permissions: [...ALL] }))}>Full access (same as Admin)</button>
-              <button type="button" className={tw.linkBtn} onClick={() => setForm((f) => ({ ...f, permissions: [...DEFAULT_STAFF] }))}>Standard</button>
-              <button type="button" className={tw.linkBtn} onClick={() => setForm((f) => ({ ...f, permissions: [] }))}>View only</button>
+            <div className="flex items-center gap-3 flex-wrap">
+              {!scoped&&<button type="button" className={tw.linkBtn} onClick={()=>preset('full')}>Full staff access</button>}
+              <button type="button" className={tw.linkBtn} onClick={()=>preset('standard')}>Standard</button>
+              <button type="button" className={tw.linkBtn} onClick={()=>preset('view')}>View only</button>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2 max-sm:grid-cols-1">
-            {ALL.map((p) => (
-              <label key={p} className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
-                <input type="checkbox" checked={form.permissions.includes(p)} onChange={() => togglePerm(p)} />
-                <span>{PERMISSION_LABELS[p]}</span>
-              </label>
-            ))}
+          {!scoped&&<div className="grid grid-cols-2 gap-x-4 gap-y-2 max-sm:grid-cols-1">
+            {ALL.map(p=><label key={p} className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
+              <input type="checkbox" checked={form.permissions.includes(p)} onChange={()=>togglePerm(p)}/>
+              <span>{PERMISSION_LABELS[p]}</span>
+            </label>)}
+          </div>}
+          <div className={scoped?'':'pt-3 border-t border-line'}>
+            <h4 className="font-semibold text-sm mb-2">Ticket permissions</h4>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 max-sm:grid-cols-1">
+              {Object.entries(TICKET_LABELS).map(([p,label])=><label key={p} className="flex items-start gap-2 text-[13px] [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
+                <input type="checkbox" disabled={!isAdmin} checked={form.ticketPermissions.includes(p)} onChange={()=>toggleTicketPerm(p)}/>
+                <span>{label}</span>
+              </label>)}
+            </div>
+            <p className="text-xs text-muted mt-3">Manage all tickets grants access to every department's tickets. Enable it only for authorized IT handlers. Select Receive ticket notifications for alerts in the bell. Viewing tickets is required for the other ticket permissions.</p>
           </div>
-          <small className="text-muted">Everyone can always view the dashboard, inventory, employees, assignments and reports.</small>
+          <small className="text-muted">{scoped?'This role can view assigned inventory only in its selected departments.':'Staff can view the dashboard, inventory, employees, assignments and reports; the permissions above control changes.'}</small>
         </div>
       )}
       <div className={tw.formActions}>
@@ -194,13 +219,13 @@ export default function Users() {
                     <td>{u.email}</td>
                     <td><span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${u.role === 'Admin' ? 'bg-brand-soft text-brand' : 'bg-[#EBEEEA] text-muted'}`}>{u.role === 'Admin' ? 'Administrator' : u.role}</span></td>
                     <td className="text-[12.5px]">
-                      {['Manager','Department User'].includes(u.role)? <span>{u.departmentIds?.length||0} department(s){u.ticketHandler?' · IT handler':''}</span> : u.role === 'Admin' || (u.permissions || []).length === ALL.length
+                      {['Manager','Department User'].includes(u.role)? <span>{u.departmentIds?.length||0} department(s){u.effectiveTicketPermissions?.includes('ticketsManage')?' · IT handler':''}</span> : u.role === 'Admin' || (u.permissions || []).length === ALL.length
                         ? <span className="inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap bg-ok-soft text-ok">Full access</span>
                         : !(u.permissions || []).length
                           ? <span className="inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap bg-[#EBEEEA] text-muted">View only</span>
                           : <span title={(u.permissions || []).map((p) => PERMISSION_LABELS[p]).join('\n')}>{u.permissions.length} of {ALL.length} permissions</span>}
                     </td>
-                    <td>{u.designation || '—'}{u.ticketHandler && <small className="block text-brand">IT ticket handler</small>}</td>
+                    <td>{u.designation || '—'}{u.effectiveTicketPermissions?.includes('ticketsManage') && <small className="block text-brand">IT ticket handler</small>}</td>
                     <td>{fmtDate(u.lastLogin)}</td>
                     <td><StatusBadge status={u.status} /></td>
                     <td className="text-right">

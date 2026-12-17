@@ -74,7 +74,7 @@ router.post(
 router.post(
   '/:id/read',
   asyncHandler(async (req, res) => {
-    await Notification.updateOne({ ...visibility(req), _id: req.params.id }, { $addToSet: { readBy: req.user._id } });
+    await Notification.updateOne({ $and:[visibility(req), {_id:req.params.id}] }, { $addToSet: { readBy: req.user._id } });
     res.json({ ok: true });
   })
 );

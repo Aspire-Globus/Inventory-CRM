@@ -32,7 +32,7 @@ const NAV = [
   { to: '/assignments', label: 'Assignments', icon: 'clipboard' },
   { to: '/repairs', label: 'Repairs', icon: 'wrench', badge: 'repairs' },
   { to: '/subscriptions', label: 'Subscriptions', icon: 'clipboard', adminOnly: true },
-  { to: '/tickets', label: 'Tickets', icon: 'clipboard' },
+  { to: '/tickets', label: 'Tickets', icon: 'clipboard', perm:'ticketsView' },
   { to: '/reports', label: 'Reports', icon: 'report' },
   { to: '/users', label: 'Users', icon: 'users', perm: 'users' },
   { to: '/notifications', label: 'Notifications', icon: 'bell', perm: 'notifications' },
@@ -207,7 +207,7 @@ export default function Layout() {
 
 
   if(scoped && !['/','/my-departments','/tickets','/notifications','/profile'].includes(pathname)) return <Navigate to="/" replace/>;
-  const nav=scoped?[{to:'/',label:'My Department',icon:'building',end:true},{to:'/tickets',label:'Tickets',icon:'clipboard'},{to:'/notifications',label:'Notifications',icon:'bell'}]:NAV;
+  const nav=scoped?[{to:'/',label:'My Department',icon:'building',end:true},{to:'/tickets',label:'Tickets',icon:'clipboard',perm:'ticketsView'},{to:'/notifications',label:'Notifications',icon:'bell',perm:'notifications'}]:NAV;
   return (
     <div className="flex min-h-full">
       <aside

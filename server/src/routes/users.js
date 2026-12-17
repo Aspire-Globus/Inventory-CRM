@@ -1,13 +1,13 @@
 import mongoose from 'mongoose';
 import Department from '../models/Department.js';
-import { isScoped } from '../services/ticketAccess.js';
+import { isScoped,isTicketHandler,TICKET_PERMISSION_KEYS,TICKET_PERMISSIONS,ticketPermissionsFor } from '../services/ticketAccess.js';
 import { Router } from 'express';
 import User, { ROLES, PERMISSIONS, ALL_PERMISSIONS } from '../models/User.js';
 import { asyncHandler, HttpError, pageParams, paged, pageArray } from '../utils/http.js';
 import { diff, moveToTrash, notify } from '../services/audit.js';
 
 const USER_FIELDS = [
-  ['departmentIds','Department access'], ['ticketHandler','IT ticket handler'],
+  ['departmentIds','Department access'], ['ticketHandler','IT ticket handler'], ['ticketPermissions','Ticket permissions',v=>(v||[]).join(', ')],
   ['name', 'Name'], ['email', 'Email'], ['role', 'Role'], ['status', 'Status'], ['designation', 'Designation'], ['phone', 'Phone'],
   ['permissions', 'Permissions', (v) => (v?.length ? v.join(', ') : 'None')],
 ];
@@ -23,7 +23,7 @@ const guardAdminChanges = (req, { targetRole, newRole }) => {
 
 async function scopeFields(req, role, previous) {
   if (req.user.role !== 'Admin') {
-    if (previous?.ticketHandler || req.body.ticketHandler === true || req.body.departmentIds?.length) throw new HttpError(403,'Only administrators can set department access or IT routing');
+    if (isTicketHandler(previous) || req.body.ticketPermissions !== undefined || req.body.ticketHandler === true || req.body.departmentIds?.length) throw new HttpError(403,'Only administrators can set department access or IT routing');
     return {};
   }
   const raw = req.body.departmentIds ?? previous?.departmentIds ?? [];
@@ -31,13 +31,22 @@ async function scopeFields(req, role, previous) {
   const ids = [...new Set(raw.map(String))];
   if (isScoped({role}) && (!ids.length || await Department.countDocuments({_id:{$in:ids}}) !== ids.length)) throw new HttpError(400,'Select at least one valid department');
   if (req.body.ticketHandler !== undefined && typeof req.body.ticketHandler !== 'boolean') throw new HttpError(400,'Invalid IT handler setting');
-  return { departmentIds:isScoped({role})?ids:[], ticketHandler:req.body.ticketHandler ?? previous?.ticketHandler ?? false };
+  const requested=req.body.ticketPermissions;
+  if(requested!==undefined && (!Array.isArray(requested)||requested.some(p=>!TICKET_PERMISSION_KEYS.includes(p)))) throw new HttpError(400,'Invalid ticket permissions');
+  // An explicit selection (including an empty array) supersedes the old IT checkbox.
+  const rawPermissions=requested ?? previous?.ticketPermissions;
+  const legacyHandler=req.body.ticketHandler ?? previous?.ticketHandler ?? false;
+  const ticketPermissions=rawPermissions!==undefined
+    ? ticketPermissionsFor({role:'Staff',ticketPermissions:rawPermissions})
+    : ticketPermissionsFor({role:'Staff',ticketHandler:legacyHandler});
+  return {departmentIds:isScoped({role})?ids:[],ticketPermissions,ticketHandler:ticketPermissions.includes('ticketsManage')};
+
 }
 
 // Mounted behind requireAuth + requirePerm('users')
 const router = Router();
 
-router.get('/permissions', (req, res) => { const { subscriptions, ...staffPermissions } = PERMISSIONS; res.json(staffPermissions); });
+router.get('/permissions', (req, res) => { const { subscriptions, ...staffPermissions } = PERMISSIONS; res.json({...staffPermissions,...TICKET_PERMISSIONS}); });
 
 router.get(
   '/',
@@ -121,7 +130,7 @@ router.delete(
     const user = await User.findById(req.params.id).select('+password'); // keep hash so a restore can log in again
     if (!user) throw new HttpError(404, 'User not found');
     guardAdminChanges(req, { targetRole: user.role });
-    if (user.ticketHandler && req.user.role !== 'Admin') throw new HttpError(403,'Only administrators can delete IT ticket handlers');
+    if (isTicketHandler(user) && req.user.role !== 'Admin') throw new HttpError(403,'Only administrators can delete IT ticket handlers');
     if (user.role === 'Admin' && (await User.countDocuments({ role: 'Admin', status: 'Active' })) <= 1)
       throw new HttpError(400, 'At least one active administrator is required');
     await moveToTrash(req, 'User', user, `${user.name} (${user.email})`);
