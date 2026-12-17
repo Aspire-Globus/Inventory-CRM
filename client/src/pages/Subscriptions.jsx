@@ -1,5 +1,5 @@
 import RenewalAlerts from '../components/RenewalAlerts.jsx';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Modal, useAsync, useToast } from '../components/ui.jsx';
@@ -59,7 +59,6 @@ export default function Subscriptions() {
   const [savedStatus,setSavedStatus]=useState(defaultSubscriptionTab);
   const [filters,setFilters]=useState(emptyFilters); const [modal,setModal]=useState(null); const [busy,setBusy]=useState(false);
   const [page,setPage]=useState(1),[size,setSize]=useState(10);
-  useEffect(()=>{const t=setInterval(reload,60000);return()=>clearInterval(t);},[reload]);
   const all=data||[]; const today=new Date(Date.now()+330*60000).toISOString().slice(0,10); const end=new Date(Date.parse(today+'T00:00:00Z')+5*86400000).toISOString().slice(0,10);
   const statusCounts=Object.fromEntries(statusTabs.map(([key])=>[key,all.filter(x=>matchesSubscriptionTab(x,key,today)).length]));
   const selectedSaved=all.filter(x=>matchesSubscriptionTab(x,savedStatus,today));
