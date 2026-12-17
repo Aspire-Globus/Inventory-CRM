@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import Subscription from '../models/Subscription.js';
 import Department from '../models/Department.js';
+import Employee from '../models/Employee.js';
+import { resolveSubscriptionEmployees } from '../services/subscriptionEmployees.js';
 import { validateSubscription } from '../services/subscriptionForm.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
 import {isScoped,departmentScope} from '../services/ticketAccess.js';
@@ -18,6 +20,17 @@ function body(req) {
   if ('amount' in data && (data.amount === '' || data.amount === null)) throw new HttpError(400, 'Amount is required');
   return data;
 }
+async function validateAndResolveDepartment(data) {
+  let department;
+  await validateSubscription(data, async name => {
+    department = await Department.findOne({name}).select('_id').lean();
+    return Boolean(department);
+  });
+  return department._id;
+}
+const findEmployees = (ids, departmentId) => Employee.find({
+  _id: {$in: ids}, department: departmentId, status: 'Active',
+}).select('_id name employeeId').lean();
 router.get('/', asyncHandler(async (req,res) => {
   const departments=isScoped(req.user)?await Department.find({_id:{$in:departmentScope(req.user)}}).select('name').lean():[];
   const filter=subscriptionScope(req.user,departments.map(d=>d.name));
@@ -25,7 +38,11 @@ router.get('/', asyncHandler(async (req,res) => {
 }));
 router.post('/', asyncHandler(async (req,res) => {
   const data=body(req);
-  await validateSubscription(data, name=>Department.exists({name}));
+  const departmentId = await validateAndResolveDepartment(data);
+  data.assignedEmployees = await resolveSubscriptionEmployees({
+    ids: Object.hasOwn(req.body || {}, 'employeeIds') ? req.body.employeeIds : [],
+    departmentId, findEmployees,
+  });
   const doc = await Subscription.create(data);
   await notify(req,{action:'created',entity:'Subscription',entityId:doc._id,entityName:doc.name,message:`${req.user.name} added subscription ${doc.name}`});
   res.status(201).json(doc);
@@ -34,8 +51,16 @@ router.put('/:id', asyncHandler(async (req,res) => {
   const doc = await Subscription.findById(req.params.id);
   if (!doc) throw new HttpError(404,'Subscription not found');
   const data={...doc.toObject(),...body(req)};
-  await validateSubscription(data, name=>Department.exists({name}));
-  doc.set(Object.fromEntries(fields.map(k=>[k,data[k]]))); await doc.save();
+  const departmentId = await validateAndResolveDepartment(data);
+  const sameDepartment = data.department === doc.department;
+  if (Object.hasOwn(req.body || {}, 'employeeIds')) {
+    data.assignedEmployees = await resolveSubscriptionEmployees({
+      ids: req.body.employeeIds, departmentId, findEmployees,
+      previous: sameDepartment ? doc.toObject().assignedEmployees : [],
+    });
+  } else if (!sameDepartment) data.assignedEmployees = [];
+  doc.set(Object.fromEntries([...fields,'assignedEmployees'].map(k=>[k,data[k]])));
+  await doc.save();
   await notify(req,{action:'updated',entity:'Subscription',entityId:doc._id,entityName:doc.name,message:`${req.user.name} updated subscription ${doc.name}`});
   res.json(doc);
 }));

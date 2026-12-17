@@ -1,19 +1,13 @@
 import SearchSelect from './SearchSelect.jsx';
 import Icon from './Icons.jsx';
 import {tw} from './tw.js';
-import {purchaseDateRanges,matchesPurchaseDate} from './activeBilling.mjs';
-export const emptyFilters={search:'',provider:'',email:'',cycle:'',status:'',range:'',from:'',to:''};
-export function matchesSubscription(row,f,dateField,emailField){
- const account=row[emailField];
- const text=[account,row.name,row.plan,row.department,row.phoneNumber].filter(Boolean).join(' ').toLowerCase();
- if(f.search&&!text.includes(f.search.trim().toLowerCase())||f.provider&&row.name!==f.provider||f.email&&account!==f.email||f.status&&row.status!==f.status||f.cycle&&String(row.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[row.cycle]||row.cycle||'missing')!==f.cycle)return false;
- return matchesPurchaseDate(row[dateField],f);
-}
+import {purchaseDateRanges} from './activeBilling.mjs';
+import {emptyFilters,cycleValue,employeeFilterOptions,departmentFilterOptions,changeSubscriptionFilter,matchesSubscription} from './subscriptionListFilters.mjs';
+export {emptyFilters,matchesSubscription};
 const control={border:'1px solid #d5ddda',background:'#fff',borderRadius:8,minHeight:40,padding:'8px 12px',width:'100%',minWidth:0};
-const cycleValue=r=>String(r.billingMonths||({Monthly:1,Quarterly:3,Yearly:12})[r.cycle]||r.cycle||'missing'); 
 const cycleLabel=v=>v==='missing'||v==='Unknown'?'Not specified':/^\d+$/.test(v)?`${v} ${v==='1'?'month':'months'}`:v;
-export default function SubscriptionFilters({rows,filters:f,onChange,emailField='email',dateLabel='Purchase date',saved=false}){
- const set=(k,v)=>onChange({...f,[k]:v});
+export default function SubscriptionFilters({rows,allRows=rows,filters:f,onChange,emailField='email',dateLabel='Purchase date',saved=false}){
+ const set=(k,v)=>onChange(changeSubscriptionFilter(f,k,v));
  const opts=k=>[...new Set(rows.map(r=>r[k]).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b)));
  const cycles=[...new Set(rows.map(cycleValue))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
  const dropdown=(label,k,options,first)=>(
@@ -26,7 +20,7 @@ export default function SubscriptionFilters({rows,filters:f,onChange,emailField=
   <div className="flex items-center gap-3">
    <div className="flex flex-1 min-w-0 items-center gap-2 h-10 px-3 rounded-lg border border-[#D3D9D5] bg-white focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
     <Icon name="search" size={16} className="text-muted shrink-0"/>
-    <input aria-label="Search subscriptions" className="flex-1 min-w-0 !border-0 !outline-none !shadow-none !ring-0 !bg-transparent !p-0 !h-auto !rounded-none text-sm" value={f.search} onChange={e=>set('search',e.target.value)} placeholder="Search subscriptions…"/>
+    <input aria-label="Search subscriptions" className="flex-1 min-w-0 !border-0 !outline-none !shadow-none !ring-0 !bg-transparent !p-0 !h-auto !rounded-none text-sm" value={f.search} onChange={e=>set('search',e.target.value)} placeholder="Search tools, accounts or employees…"/>
     {f.search&&<button type="button" aria-label="Clear search" className="bg-transparent border-0 text-muted cursor-pointer p-1" onClick={()=>set('search','')}><Icon name="x" size={14}/></button>}
    </div>
    <button type="button" className={tw.btn} onClick={()=>onChange({...emptyFilters})}><Icon name="refresh" size={15}/> Reset</button>
@@ -42,7 +36,9 @@ export default function SubscriptionFilters({rows,filters:f,onChange,emailField=
     {f.from&&f.to&&f.from>f.to&&<p role="alert" className="text-danger text-xs sm:col-span-2">End date must be on or after start date.</p>}
    </div>}
   </div>
-  <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${saved?'lg:grid-cols-4':'lg:grid-cols-3'}`}>
+  <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 lg:grid-cols-3`}>
+   {saved&&dropdown('Department','department',departmentFilterOptions(allRows),'All departments')}
+   {saved&&dropdown('Used by','employee',employeeFilterOptions(allRows,f.department),'All employees')}
    {dropdown('Provider','provider',opts('name').map(v=>[v,v]),'All providers')}
    {dropdown('Email account','email',opts(emailField).map(v=>[v,v]),'All accounts')}
    {dropdown('Billing period','cycle',cycles.map(v=>[v,cycleLabel(v)]),'All periods')}

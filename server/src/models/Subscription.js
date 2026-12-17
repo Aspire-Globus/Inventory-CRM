@@ -1,10 +1,16 @@
 import mongoose from 'mongoose';
+const assignedEmployeeSchema = new mongoose.Schema({
+  employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true },
+  name: { type: String, required: true },
+  employeeCode: { type: String, default: '' },
+}, { _id: false });
 const schema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 200 },
   plan: { type: String, trim: true, maxlength: 200, default: '' },
   accountEmail: { type: String, trim: true, maxlength: 254, default: '' },
   phoneNumber: { type: String, trim: true, maxlength: 32, default: '' },
   department: { type: String, trim: true, maxlength: 200, default: '' },
+  assignedEmployees: { type: [assignedEmployeeSchema], default: [] },
   amount: { type: Number, required: true, min: 0 },
   currency: { type: String, enum: ['INR','USD','EUR','GBP'], default: 'INR' },
   cycle: { type: String, enum: ['Monthly','Quarterly','Yearly','Lifetime','Custom'], required: true },
