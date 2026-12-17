@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import Department from '../models/Department.js';
-import { isScoped,isTicketHandler,TICKET_PERMISSION_KEYS,TICKET_PERMISSIONS,ticketPermissionsFor } from '../services/ticketAccess.js';
+import { isScoped,isTicketHandler,canTicket,ticketSettingsForAdminSave } from '../services/ticketAccess.js';
 import { Router } from 'express';
 import User, { ROLES, PERMISSIONS, ALL_PERMISSIONS } from '../models/User.js';
 import { asyncHandler, HttpError, pageParams, paged, pageArray } from '../utils/http.js';
@@ -12,7 +12,7 @@ const USER_FIELDS = [
   ['permissions', 'Permissions', (v) => (v?.length ? v.join(', ') : 'None')],
 ];
 
-const cleanPerms = (p) => (Array.isArray(p) ? [...new Set(p.filter((x) => ALL_PERMISSIONS.includes(x) && x !== 'subscriptions'))] : undefined);
+const cleanPerms = (p) => (Array.isArray(p) ? [...new Set(p.filter((x) => ALL_PERMISSIONS.includes(x) && x !== 'subscriptions' && x !== 'users'))] : undefined);
 
 // Only an Administrator can create Administrators or change an Administrator's account
 const guardAdminChanges = (req, { targetRole, newRole }) => {
@@ -22,31 +22,25 @@ const guardAdminChanges = (req, { targetRole, newRole }) => {
 };
 
 async function scopeFields(req, role, previous) {
-  if (req.user.role !== 'Admin') {
-    if (isTicketHandler(previous) || req.body.ticketPermissions !== undefined || req.body.ticketHandler === true || req.body.departmentIds?.length) throw new HttpError(403,'Only administrators can set department access or IT routing');
-    return {};
-  }
+  if (req.user.role !== 'Admin') throw new HttpError(403,'Only administrators can edit accounts and ticket access');
   const raw = req.body.departmentIds ?? previous?.departmentIds ?? [];
   if (!Array.isArray(raw) || raw.some(id => !mongoose.isValidObjectId(id))) throw new HttpError(400,'Invalid department selection');
   const ids = [...new Set(raw.map(String))];
   if (isScoped({role}) && (!ids.length || await Department.countDocuments({_id:{$in:ids}}) !== ids.length)) throw new HttpError(400,'Select at least one valid department');
-  if (req.body.ticketHandler !== undefined && typeof req.body.ticketHandler !== 'boolean') throw new HttpError(400,'Invalid IT handler setting');
-  const requested=req.body.ticketPermissions;
-  if(requested!==undefined && (!Array.isArray(requested)||requested.some(p=>!TICKET_PERMISSION_KEYS.includes(p)))) throw new HttpError(400,'Invalid ticket permissions');
-  // An explicit selection (including an empty array) supersedes the old IT checkbox.
-  const rawPermissions=requested ?? previous?.ticketPermissions;
-  const legacyHandler=req.body.ticketHandler ?? previous?.ticketHandler ?? false;
-  const ticketPermissions=rawPermissions!==undefined
-    ? ticketPermissionsFor({role:'Staff',ticketPermissions:rawPermissions})
-    : ticketPermissionsFor({role:'Staff',ticketHandler:legacyHandler});
-  return {departmentIds:isScoped({role})?ids:[],ticketPermissions,ticketHandler:ticketPermissions.includes('ticketsManage')};
+  if (req.body.raiseTickets!==undefined && typeof req.body.raiseTickets!=='boolean') throw new HttpError(400,'Invalid Raise tickets setting');
+  const designation=req.body.designation ?? previous?.designation ?? '';
+  if(typeof designation!=='string') throw new HttpError(400,'Invalid designation');
+  // Only an admin can set this flag, by saving an IT designation. Ignore
+  // stale clients' internal permission fields; they are not editable settings.
+  const raises=req.body.raiseTickets ?? (previous ? canTicket(previous,'ticketsRaise') : false);
+  return {departmentIds:isScoped({role})?ids:[],...ticketSettingsForAdminSave(designation,raises)};
 
 }
 
 // Mounted behind requireAuth + requirePerm('users')
 const router = Router();
 
-router.get('/permissions', (req, res) => { const { subscriptions, ...staffPermissions } = PERMISSIONS; res.json({...staffPermissions,...TICKET_PERMISSIONS}); });
+router.get('/permissions', (req, res) => { const { subscriptions, users, ...staffPermissions } = PERMISSIONS; res.json({...staffPermissions,ticketsRaise:'Raise tickets'}); });
 
 router.get(
   '/',

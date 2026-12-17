@@ -29,12 +29,11 @@ router.put(
   '/me',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const { name, phone, designation } = req.body;
+    const { name, phone } = req.body;
     if (name !== undefined && !String(name).trim()) throw new HttpError(400, 'Name is required');
     Object.assign(req.user, {
       ...(name !== undefined && { name }),
       ...(phone !== undefined && { phone }),
-      ...(designation !== undefined && { designation }),
     });
     await req.user.save();
     res.json(req.user);

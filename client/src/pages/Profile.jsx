@@ -17,7 +17,7 @@ export default function Profile() {
     e.preventDefault();
     setSaving(true);
     try {
-      setUser(await api.updateMe(form));
+      setUser(await api.updateMe({name:form.name,phone:form.phone}));
       toast('Profile updated');
     } catch (err) {
       toast(err.message, 'error');
@@ -69,8 +69,8 @@ export default function Profile() {
             <Field label="Full Name" required>
               <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
             </Field>
-            <Field label="Designation">
-              <input value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} />
+            <Field label="Designation" hint="Managed by the administrator.">
+              <input value={user.designation||''} readOnly className="readonly" />
             </Field>
             <Field label="Phone">
               <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />

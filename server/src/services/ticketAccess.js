@@ -10,14 +10,32 @@ export const TICKET_PERMISSIONS = {
 };
 export const STANDARD_TICKET_PERMISSIONS=['ticketsView','ticketsRaise','ticketsComment','ticketsNotifications'];
 export const TICKET_PERMISSION_KEYS=Object.keys(TICKET_PERMISSIONS);
+// The single visible switch is Raise tickets. The internal permissions remain
+// separate so all existing ticket routes can continue enforcing authorization.
+export const isITDesignation = value => typeof value==='string' && value.trim().toLowerCase()==='it';
+export const HANDLER_TICKET_PERMISSIONS=['ticketsView','ticketsComment','ticketsManage','ticketsNotifications'];
+export function ticketSettingsForAdminSave(designation,raiseTickets) {
+  const ticketHandler=isITDesignation(designation);
+  const ticketPermissions=[...new Set([
+    ...(raiseTickets?STANDARD_TICKET_PERMISSIONS:[]),
+    ...(ticketHandler?HANDLER_TICKET_PERMISSIONS:[]),
+  ])];
+  return {ticketHandler,ticketPermissions};
+}
 export function ticketPermissionsFor(u) {
   if (!u) return [];
   if (u.role==='Admin') return [...TICKET_PERMISSION_KEYS];
-  // Old accounts retain their previous access until an administrator explicitly saves ticket permissions.
-  const p=Array.isArray(u.ticketPermissions)?u.ticketPermissions:
-    [...STANDARD_TICKET_PERMISSIONS,...(u.ticketHandler===true?['ticketsManage']:[])];
-  if (!p.includes('ticketsView')) return [];
-  return TICKET_PERMISSION_KEYS.filter(k=>p.includes(k));
+  // Old accounts without configured settings had the standard Raise Ticket access.
+  const raises=Array.isArray(u.ticketPermissions)
+    ? u.ticketPermissions.includes('ticketsView')&&u.ticketPermissions.includes('ticketsRaise')
+    : true;
+  // Designation alone cannot authorize a handler. The flag must have been saved
+  // by an administrator, and the designation must still be IT.
+  const handler=u.ticketHandler===true&&isITDesignation(u.designation);
+  return [...new Set([
+    ...(raises?STANDARD_TICKET_PERMISSIONS:[]),
+    ...(handler?HANDLER_TICKET_PERMISSIONS:[]),
+  ])];
 }
 export const canTicket = (u,p) => ticketPermissionsFor(u).includes(p);
 export const isTicketHandler = u => canTicket(u,'ticketsManage');

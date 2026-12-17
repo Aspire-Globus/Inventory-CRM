@@ -51,6 +51,7 @@ userSchema.methods.checkPassword = function (plain) {
 };
 
 userSchema.methods.can = function (perm) {
+  if (perm === 'users') return this.role === 'Admin';
   if (perm === 'notifications') return canReceiveNotifications(this);
   if (TICKET_PERMISSION_KEYS.includes(perm)) return ticketPermissionsFor(this).includes(perm);
   if (isScoped(this)) return false;

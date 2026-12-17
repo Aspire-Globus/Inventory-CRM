@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isScoped,isTicketHandler,canViewDepartment,ticketScope,ticketNotificationScope,TICKET_TRANSITIONS} from '../src/services/ticketAccess.js';
+import {isScoped,isTicketHandler,canViewDepartment,ticketScope,ticketNotificationScope,TICKET_TRANSITIONS,canTicket,ticketPermissionsFor,canReceiveNotifications,ticketSettingsForAdminSave} from '../src/services/ticketAccess.js';
 const manager={role:'Manager',_id:'a',departmentIds:['IT']};
 const member={role:'Department User',_id:'b',departmentIds:['HR']};
+const settings=(u,designation,raises)=>({...u,designation,...ticketSettingsForAdminSave(designation,raises)});
 test('department access fails closed',()=>{
   assert.equal(isScoped(manager),true);
   assert.equal(canViewDepartment(manager,'IT'),true);
@@ -11,16 +12,24 @@ test('department access fails closed',()=>{
 });
 test('manager sees only tickets from permitted departments',()=>assert.deepEqual(ticketScope(manager),{department:{$in:['IT']}}));
 test('department member sees own tickets within authorized department',()=>assert.deepEqual(ticketScope(member),{createdBy:'b',department:{$in:['HR']}}));
-test('only administrator or explicitly configured IT handler manages all tickets',()=>{
+test('IT designation alone does not grant handler access',()=>{
   assert.equal(isTicketHandler({role:'Staff',designation:'IT'}),false);
+  assert.equal(isTicketHandler({...manager,ticketHandler:true,designation:'HR'}),false);
   assert.equal(isTicketHandler(manager),false);
   assert.deepEqual(ticketScope({role:'Admin'}),{});
-  assert.deepEqual(ticketScope({...manager,ticketHandler:true}),{});
-  assert.equal(canViewDepartment({...manager,ticketHandler:true},'HR'),false);
 });
-test('ticket notifications reach only originator, administrators and IT handlers',()=>{
+test('admin-saved IT handler manages tickets and receives alerts without Raise tickets',()=>{
+  const u=settings(manager,' it ',false);
+  assert.equal(isTicketHandler(u),true);
+  assert.equal(canTicket(u,'ticketsRaise'),false);
+  assert.equal(canTicket(u,'ticketsComment'),true);
+  assert.deepEqual(ticketScope(u),{});
+  assert.deepEqual(ticketNotificationScope(u),{entity:'Ticket'});
+  assert.equal(canViewDepartment(u,'HR'),false);
+});
+test('ticket notifications reach requester, admins and IT handlers',()=>{
   assert.deepEqual(ticketNotificationScope(member),{entity:'Ticket','meta.requesterId':'b','meta.departmentId':{$in:['HR']}});
-  assert.deepEqual(ticketNotificationScope({role:'Staff',ticketHandler:true}),{entity:'Ticket'});
+  assert.deepEqual(ticketNotificationScope(settings({role:'Staff'},'IT',true)),{entity:'Ticket'});
   assert.deepEqual(ticketNotificationScope({role:'Admin'}),{entity:'Ticket'});
 });
 test('terminal ticket states cannot be modified',()=>{
@@ -28,35 +37,34 @@ test('terminal ticket states cannot be modified',()=>{
   assert.deepEqual(TICKET_TRANSITIONS.Rejected,[]);
   assert.ok(TICKET_TRANSITIONS.Open.includes('Approved'));
 });
-
-import {canTicket,ticketPermissionsFor,canReceiveNotifications} from '../src/services/ticketAccess.js';
-test('explicit empty settings override legacy IT flag',()=>{
-  const u={role:'Staff',ticketHandler:true,ticketPermissions:[]};
-  assert.equal(isTicketHandler(u),false);
-  assert.equal(canTicket(u,'ticketsView'),false);
+test('unchecked Raise tickets disables normal ticket actions',()=>{
+  const u=settings(member,'HR',false);
+  assert.deepEqual(ticketPermissionsFor(u),[]);
   assert.deepEqual(ticketScope(u),{_id:{$exists:false}});
+  assert.deepEqual(ticketNotificationScope(u),{_id:{$exists:false}});
   assert.equal(canReceiveNotifications(u),false);
 });
-test('view-only access cannot raise, manage, comment or receive ticket notifications',()=>{
-  const u={...manager,ticketPermissions:['ticketsView']};
-  assert.deepEqual(ticketScope(u),{department:{$in:['IT']}});
-  for(const p of ['ticketsRaise','ticketsManage','ticketsComment','ticketsNotifications'])assert.equal(canTicket(u,p),false);
+test('checked Raise tickets activates requester actions but never global management',()=>{
+  const u=settings(member,'HR',true);
+  for(const p of ['ticketsView','ticketsRaise','ticketsComment','ticketsNotifications'])assert.equal(canTicket(u,p),true);
+  assert.equal(isTicketHandler(u),false);
+  assert.deepEqual(ticketScope(u),{createdBy:'b',department:{$in:['HR']}});
 });
-test('ticket view is required for other permissions',()=>{
-  assert.deepEqual(ticketPermissionsFor({...manager,ticketPermissions:['ticketsRaise','ticketsManage','ticketsNotifications']}),[]);
+test('removing IT designation when saving revokes management',()=>{
+  const old=settings({role:'Staff'},'IT',true);
+  const changed=settings(old,'Developer',true);
+  assert.equal(isTicketHandler(changed),false);
+  assert.equal(canTicket(changed,'ticketsRaise'),true);
 });
-test('ticket notifications can be disabled independently of IT management',()=>{
-  const u={...manager,ticketPermissions:['ticketsView','ticketsManage']};
-  assert.equal(isTicketHandler(u),true);
-  assert.deepEqual(ticketScope(u),{});
-  assert.deepEqual(ticketNotificationScope(u),{_id:{$exists:false}});
-  assert.equal(canViewDepartment(u,'HR'),false);
+test('old individual permissions collapse to one switch',()=>{
+  assert.deepEqual(ticketPermissionsFor({...manager,ticketPermissions:['ticketsView']}),[]);
+  assert.equal(canTicket({...manager,ticketPermissions:['ticketsView','ticketsRaise']},'ticketsComment'),true);
+  assert.equal(canTicket({...manager,ticketPermissions:['ticketsView','ticketsManage'],ticketHandler:false,designation:'IT'},'ticketsManage'),false);
 });
-test('legacy audit notification permission is independent of ticket notifications',()=>{
-  const u={role:'Staff',permissions:['notifications'],ticketPermissions:[]};
+test('legacy audit notifications remain independent of ticket notifications',()=>{
+  const u={...settings({role:'Staff'},'HR',false),permissions:['notifications']};
   assert.equal(canReceiveNotifications(u),true);
   assert.deepEqual(ticketNotificationScope(u),{_id:{$exists:false}});
-  assert.equal(canReceiveNotifications({...u,role:'Manager'}),false);
 });
 test('administrator always has every ticket permission',()=>{
   const u={role:'Admin',ticketPermissions:[]};
