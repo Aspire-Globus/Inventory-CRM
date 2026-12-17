@@ -3,6 +3,7 @@ import Subscription from '../models/Subscription.js';
 import Department from '../models/Department.js';
 import Employee from '../models/Employee.js';
 import { resolveSubscriptionEmployees } from '../services/subscriptionEmployees.js';
+import { prepareSubscriptionImport, MAX_SUBSCRIPTION_IMPORT_ROWS } from '../services/subscriptionImport.js';
 import { validateSubscription } from '../services/subscriptionForm.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
 import {isScoped,departmentScope} from '../services/ticketAccess.js';
@@ -35,6 +36,36 @@ router.get('/', asyncHandler(async (req,res) => {
   const departments=isScoped(req.user)?await Department.find({_id:{$in:departmentScope(req.user)}}).select('name').lean():[];
   const filter=subscriptionScope(req.user,departments.map(d=>d.name));
   res.json(await Subscription.find(filter).sort({name:1,createdAt:-1}).lean());
+}));
+router.post('/import', asyncHandler(async (req,res) => {
+  const {rows,dryRun}=req.body||{};
+  if(typeof dryRun!=='boolean'||!Array.isArray(rows)||!rows.length||rows.length>MAX_SUBSCRIPTION_IMPORT_ROWS)
+    throw new HttpError(400,'Send 1–250 rows with a preview or import flag.');
+  const [departments,employees,existing]=await Promise.all([
+    Department.find().select('_id name').lean(),
+    Employee.find({status:'Active'}).select('_id name employeeId department status').lean(),
+    Subscription.find().select('name plan accountEmail department purchaseDate').lean(),
+  ]);
+  const {prepared,results}=await prepareSubscriptionImport({rows,dryRun},{
+    departments,employees,existing,validateDocument:data=>{
+      const error=new Subscription(data).validateSync();
+      if(error) throw error;
+    },
+  });
+  const blocked=results.some(r=>r.status==='error');
+  let created=0;
+  if(!dryRun&&!blocked){
+    for(const {data,result} of prepared){
+      try{
+        await Subscription.create(data);
+        result.status='created';result.message='Imported';created++;
+      }catch(error){
+        result.status='error';result.message=error.name==='ValidationError'?error.message:'Could not save this row. Check the subscription list before retrying.';
+      }
+    }
+    if(created) await notify(req,{action:'created',entity:'Subscription',entityName:'CSV import',message:`${req.user.name} imported ${created} subscription(s) from CSV`});
+  }
+  res.json({created,blocked,ready:results.filter(r=>r.status==='ready').length,failed:results.filter(r=>r.status==='error').length,skipped:results.filter(r=>r.status==='skipped').length,results});
 }));
 router.post('/', asyncHandler(async (req,res) => {
   const data=body(req);
