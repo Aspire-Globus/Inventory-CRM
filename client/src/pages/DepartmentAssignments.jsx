@@ -4,6 +4,7 @@ import { api, fmtDate, today } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Field, Modal, Empty, useToast } from '../components/ui.jsx';
 import Icon from '../components/Icons.jsx';
+import { departmentAssignmentEditFormData } from '../components/departmentAssignmentEdit.mjs';
 import SearchSelect from '../components/SearchSelect.jsx';
 import { tw } from '../components/tw.js';
 
@@ -54,31 +55,17 @@ function AssignmentForm({ mode, row, departments, initialDepartment, onClose, on
     e.preventDefault(); if (saving || stockBusy) return;
     if(mode==='add'&&(!item||!validQty||shortage||serials.length!==qty||serials.some(v=>!v.trim()))){setError('Select an item, enter a valid available quantity and one serial number or N/A per unit.');return;}
     if((mode==='add'||mode==='edit')&&!form.assignedItemName.trim()){setError('Assigned item name is required');return;}
+    if(mode==='edit'&&(!String(form.serialNumber??'').trim()||String(form.serialNumber).trim().length>200||/[\r\n]/.test(String(form.serialNumber)))){setError('Enter a valid serial number or N/A (maximum 200 characters).');return;}
     setSaving(true); setError('');
     try {
-      const payload=new FormData();
-      if (mode === 'edit') {
-        // Do not send defaults from the add form or an empty photo value when editing.
-        const original = {
-          serialNumber: row.serialNumber,
-          assignedItemName: row.assignedItemName || row.itemName,
-          location: row.location || '',
-          notes: row.notes || '',
-        };
-        for (const key of Object.keys(original)) {
-          if (String(form[key] ?? '') !== String(original[key] ?? '')) {
-            payload.append(key, String(form[key] ?? ''));
-          }
-        }
-      } else {
+      const payload=mode==='edit'?departmentAssignmentEditFormData(form,photo):new FormData();
+      if(mode!=='edit'){
         for(const [key,value] of Object.entries(form))payload.append(key,String(value??''));
+        if(mode==='add')payload.append('serialNumbers',JSON.stringify(serials));
+        if(photo&&(mode==='add'||(mode==='return'&&form.condition==='Damaged')))payload.append('photo',photo);
       }
-      if(mode==='add')payload.append('serialNumbers',JSON.stringify(serials));
-      if(photo&&(mode==='add'||mode==='edit'||(mode==='return'&&form.condition==='Damaged')))payload.append('photo',photo);
       if (mode === 'add') await api.assignDepartment(payload);
-      else if (mode === 'edit') {
-        if ([...payload.keys()].length) await api.editDepartmentAssignment(row._id, payload);
-      }
+      else if (mode === 'edit') await api.editDepartmentAssignment(row._id, payload);
       else if (mode === 'transfer') await api.transferDepartmentAssignment(row._id, form);
       else await api.returnDepartmentAssignment(row._id, payload);
       toast(mode==='add'?`${qty} item(s) assigned successfully`:'Department assignment updated successfully', 'success'); onSaved();

@@ -6,6 +6,7 @@ import Item, { AVAILABLE_EXPR } from '../models/Item.js';
 import Repair from '../models/Repair.js';
 import { normalizeSerial, ensureSerialAvailable } from '../services/serials.js';
 import { assignmentBatch, assignedName } from '../services/departmentAssignmentInput.js';
+import { departmentAssignmentEditPatch } from '../services/departmentAssignmentEdit.js';
 import { departmentPhoto, withDepartmentPhoto } from '../middleware/departmentUpload.js';
 import { details } from '../services/repairs.js';
 import { notify } from '../services/audit.js';
@@ -60,14 +61,19 @@ router.post('/', departmentPhoto, asyncHandler(async (req, res) => {
   res.status(201).json(quantity===1?rows[0]:{quantity,assignments:rows});
 }));
 router.patch('/:id', departmentPhoto, asyncHandler(async (req, res) => {
-  const serial = normalizeSerial(req.body.serialNumber);
   const row = await withDepartmentPhoto(req,'department-assignments',photo=>transaction(async session => {
     const a = await active(req.params.id, session);
-    await ensureSerialAvailable(serial, a._id, session);
-    a.serialNumber = serial; a.location = clean(req.body.location); a.notes = clean(req.body.notes);
-    a.assignedItemName=assignedName(req.body.assignedItemName,a.assignedItemName||a.itemName);
-    if(photo)a.photo=photo;
-    return a.save({ session });
+    const patch = departmentAssignmentEditPatch(req.body || {}, photo, { normalizeSerial, assignedName });
+    if (patch.serialNumber !== undefined && patch.serialNumber !== a.serialNumber) {
+      await ensureSerialAvailable(patch.serialNumber, a._id, session);
+    }
+    if (!Object.keys(patch).length) return a;
+    // Explicit $set: no replacement of the entire assignment, no empty photo write.
+    return DepartmentAssignment.findOneAndUpdate(
+      { _id: a._id, status: 'Assigned' },
+      { $set: patch },
+      { new: true, runValidators: true, session }
+    );
   }));
   await announce(req, 'updated', row, `updated department assignment for ${row.itemName}`);
   res.json(row);
