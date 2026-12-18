@@ -7,6 +7,7 @@ import { ActionMenu, Empty, Field, Modal, StatusBadge, useAsync, useToast } from
 import { initials } from './Employees.jsx';
 import { Pagination, usePagination } from '../components/table.jsx';
 import { TableSkeleton } from '../components/Skeleton.jsx';
+import {accountRoleLabel} from '../components/roleLabels.mjs';
 import { tw } from '../components/tw.js';
 
 // Permission labels (kept in sync with the server's PERMISSIONS list)
@@ -62,7 +63,7 @@ function UserForm({ initial, onSaved, onCancel }) {
       toast(editing ? 'User updated' : 'User created');
       onSaved();
     } catch (err) {
-      toast(err.message, 'error');
+      toast(err.message === 'Select Administrator, Staff or Manager' ? 'Select Administrator, IT Admin or Manager' : err.message, 'error');
     } finally {
       setSaving(false);
     }
@@ -80,7 +81,7 @@ function UserForm({ initial, onSaved, onCancel }) {
         <Field label="Role" required>
           <select value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value,raiseTickets:false}))} disabled={!isAdmin && (initial?.role === 'Admin'||scoped||initial?.ticketHandler)}>
             {(isAdmin || initial?.role === 'Admin') && <option value="Admin">Administrator</option>}
-            <option value="Staff">Staff</option>
+            <option value="Staff">{accountRoleLabel('Staff')}</option>
             {(isAdmin||scoped)&&<option value="Manager">Manager</option>}
             {form.role==='Department User'&&initial?.role==='Department User'&&<option value="Department User" disabled>Existing role (retired)</option>}
           </select>
@@ -120,7 +121,7 @@ function UserForm({ initial, onSaved, onCancel }) {
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <strong>Permissions</strong>
             <div className="flex items-center gap-3 flex-wrap">
-              {!scoped&&<button type="button" className={tw.linkBtn} onClick={()=>preset('full')}>Full staff access</button>}
+              {!scoped&&<button type="button" className={tw.linkBtn} onClick={()=>preset('full')}>Full IT Admin access</button>}
               <button type="button" className={tw.linkBtn} onClick={()=>preset('standard')}>Standard</button>
               <button type="button" className={tw.linkBtn} onClick={()=>preset('view')}>View only</button>
             </div>
@@ -135,7 +136,7 @@ function UserForm({ initial, onSaved, onCancel }) {
               <span>Raise tickets</span>
             </label>
           </div>
-          <small className="text-muted">{scoped?'This role can view assigned inventory only in its selected departments.':'Staff can view the dashboard, inventory, employees, assignments and reports; the permissions above control changes.'}</small>
+          <small className="text-muted">{scoped?'This role can view assigned inventory only in its selected departments.':'IT Admins can view the dashboard, inventory, employees, assignments and reports; the permissions above control changes.'}</small>
         </div>
       )}
       <div className={tw.formActions}>
@@ -199,7 +200,7 @@ export default function Users() {
                       </div>
                     </td>
                     <td>{u.email}</td>
-                    <td><span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${u.role === 'Admin' ? 'bg-brand-soft text-brand' : 'bg-[#EBEEEA] text-muted'}`}>{u.role === 'Admin' ? 'Administrator' : u.role}</span></td>
+                    <td><span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${u.role === 'Admin' ? 'bg-brand-soft text-brand' : 'bg-[#EBEEEA] text-muted'}`}>{accountRoleLabel(u.role)}</span></td>
                     <td className="text-[12.5px]">
                       {['Manager','Department User'].includes(u.role)? <span>{u.departmentIds?.length||0} department(s){u.effectiveTicketPermissions?.includes('ticketsManage')?' · IT handler':''}</span> : u.role === 'Admin' || ALL.every(p=>(u.permissions||[]).includes(p)) && u.effectiveTicketPermissions?.includes('ticketsRaise')
                         ? <span className="inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap bg-ok-soft text-ok">Full access</span>

@@ -5,6 +5,7 @@ import Icon from '../components/Icons.jsx';
 import { Empty, useAsync, useToast } from '../components/ui.jsx';
 import { Pagination, usePagination } from '../components/table.jsx';
 import { TableSkeleton } from '../components/Skeleton.jsx';
+import {displayStaffRole,notificationMessageLabel} from '../components/roleLabels.mjs';
 import { tw } from '../components/tw.js';
 
 const ACTION = {
@@ -60,9 +61,9 @@ export function NotificationItem({ n, open, onToggle }) {
       <button className="flex items-start gap-3 w-full px-1.5 py-3 text-left rounded-lg border-0 bg-transparent cursor-pointer hover:bg-[#F8F9F7]" onClick={onToggle}>
         <span className={`grid place-items-center w-[30px] h-[30px] rounded-full shrink-0 ${a.cls}`}><Icon name={a.icon} size={15} /></span>
         <span className="flex-1 min-w-0 flex flex-col gap-1 [&_small]:text-xs [&_small]:text-muted [&_.badge]:text-[11px] [&_.badge]:px-1.5 [&_.badge]:mr-1">
-          <span className="notif-msg break-all">{n.message}</span>
+          <span className="notif-msg break-all">{notificationMessageLabel(n)}</span>
           <small>
-            <span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${a.cls}`}>{a.label}</span> {n.entity} · {n.actor?.name} ({n.actor?.role}) · {timeAgo(n.createdAt)}
+            <span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${a.cls}`}>{a.label}</span> {n.entity} · {n.actor?.name} ({displayStaffRole(n.actor?.role)}) · {timeAgo(n.createdAt)}
           </small>
         </span>
         {!n.read && <span className="w-2 h-2 mt-2 shrink-0 rounded-full bg-brand" aria-label="Unread" />}
@@ -71,7 +72,7 @@ export function NotificationItem({ n, open, onToggle }) {
         <div className="ml-12 mr-1.5 mb-3.5 px-3.5 py-3 bg-[#F8F9F7] border border-line rounded-xl max-md:ml-1.5">
           <dl className="kv my-[18px] px-4 py-2 border border-line rounded-xl [&_div]:grid [&_div]:grid-cols-[150px_1fr] [&_div]:py-2 [&_dt]:text-muted [&_dd]:m-0 [&_dd]:font-medium !m-0 !mb-2.5 !border-0 !p-0 [&_div]:!grid-cols-[90px_1fr] [&_div]:!py-0.5 [&_div]:text-[13px]">
             <div><dt>When</dt><dd>{fullTime(n.createdAt)}</dd></div>
-            <div><dt>Done by</dt><dd>{n.actor?.name} — {n.actor?.role}{n.actor?.email ? ` (${n.actor.email})` : ''}</dd></div>
+            <div><dt>Done by</dt><dd>{n.actor?.name} — {displayStaffRole(n.actor?.role)}{n.actor?.email ? ` (${n.actor.email})` : ''}</dd></div>
             <div><dt>Record</dt><dd>{n.entity}{n.entityName ? `: ${n.entityName}` : ''}</dd></div>
             {n.meta?.notes && <div><dt>Notes</dt><dd>{n.meta.notes}</dd></div>}
           </dl>
@@ -107,6 +108,7 @@ const COUNT_FIELDS = /quantity|holding|stock|available|count/i;
 function readable(field, v) {
   const t = String(v ?? '').trim();
   if (!t || t === '—' || t === '-') return '—';
+  if (/^role$/i.test(field)) return displayStaffRole(t);
   if (t === 'true') return 'Yes';
   if (t === 'false') return 'No';
   if (/^\d+$/.test(t) && COUNT_FIELDS.test(field)) {

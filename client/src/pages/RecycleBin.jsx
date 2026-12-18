@@ -5,6 +5,7 @@ import Icon from '../components/Icons.jsx';
 import { Empty, useAsync, useToast } from '../components/ui.jsx';
 import { Pagination, usePagination, useSelection, CheckAll, CheckCell, BulkBar } from '../components/table.jsx';
 import { TableSkeleton } from '../components/Skeleton.jsx';
+import {displayStaffRole,userSummaryLabel} from '../components/roleLabels.mjs';
 import { tw } from '../components/tw.js';
 
 const KINDS = ['Item', 'Employee', 'Department', 'User', 'Category', 'Repair', 'Subscription', 'Vendor'];
@@ -102,9 +103,9 @@ export default function RecycleBin() {
                     <td><span className={tw.itemCell}><Icon name={ICON[t.kind]} size={18} className="text-brand" /> {t.kind}</span></td>
                     <td>
                       <strong>{t.name}</strong>
-                      {t.summary && <small className="text-muted block">{t.summary}</small>}
+                      {t.summary && <small className="text-muted block">{t.kind==='User'?userSummaryLabel(t.summary):t.summary}</small>}
                     </td>
-                    <td>{t.deletedBy?.name}<small className="text-muted block">{t.deletedBy?.role}</small></td>
+                    <td>{t.deletedBy?.name}<small className="text-muted block">{displayStaffRole(t.deletedBy?.role)}</small></td>
                     <td>{fmtDate(t.createdAt)}</td>
                     <td>
                       <span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${t.daysLeft <= 5 ? 'bg-danger-soft text-danger' : 'bg-[#EBEEEA] text-muted'}`}>

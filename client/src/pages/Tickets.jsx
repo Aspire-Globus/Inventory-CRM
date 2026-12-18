@@ -131,7 +131,7 @@ export default function Tickets(){
   useEffect(()=>{if(isAdmin&&params.get('raise')==='1')setParams({source},{replace:true})},[isAdmin,params,source,setParams]);
   return <><div className={tw.pageHead}><div><h1>Tickets</h1><p className="text-muted">{isAdmin?'Review and respond to incoming requests':staff&&!can('ticketsManage')?'Inventory and stock requests to administrators':'Inventory requests, replacements and repairs'}</p></div>{!isAdmin&&can('ticketsRaise')&&<button className={tw.btnPrimary} onClick={()=>setParams({raise:'1'})}>+ Raise Ticket</button>}</div>
     {isAdmin&&<div className="flex flex-wrap gap-2" role="group" aria-label="Ticket requester">
-      {[['staff','Staff Tickets'],['manager','Manager Tickets'],...(source==='other'||data?.sourceCounts?.other?[['other','Other / legacy tickets']]:[])].map(([key,label])=><button key={key} type="button" aria-pressed={source===key} onClick={()=>chooseSource(key)} className={(source===key?tw.btnPrimary:tw.btn)+' !h-12 !px-5'}>
+      {[['staff','IT Admin Tickets'],['manager','Manager Tickets'],...(source==='other'||data?.sourceCounts?.other?[['other','Other / legacy tickets']]:[])].map(([key,label])=><button key={key} type="button" aria-pressed={source===key} onClick={()=>chooseSource(key)} className={(source===key?tw.btnPrimary:tw.btn)+' !h-12 !px-5'}>
         <span>{label}</span><span className={'rounded-md px-1.5 py-0.5 text-xs '+(source===key?'bg-white/20':'bg-paper text-muted')}>{data?.sourceCounts?.[key]??'—'}</span>
         {!!data?.sourceUnread?.[key]&&<span className="rounded-full bg-danger !text-white px-1.5 min-w-[20px] text-center leading-5 text-xs font-bold" aria-label={data.sourceUnread[key]+' unread notifications'}>{badgeText(data.sourceUnread[key])}</span>}
       </button>)}

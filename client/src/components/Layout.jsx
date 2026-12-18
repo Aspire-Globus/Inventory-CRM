@@ -7,6 +7,7 @@ import { useAuth } from '../auth.jsx';
 import { initials } from '../pages/Employees.jsx';
 import { api } from '../api.js';
 import { notificationLink, timeAgo } from '../pages/Notifications.jsx';
+import {accountRoleLabel,notificationMessageLabel} from './roleLabels.mjs';
 import { tw } from './tw.js';
 import { loadNotificationBadgeCounts, badgeText } from './notificationBadgeCounts.mjs';
 
@@ -155,7 +156,7 @@ function NotificationBell({ count }) {
                   onClick={() => { setOpen(false); if (!n.read) { api.markRead(n._id).then(() => setLatest((l) => l.map((x) => (x._id === n._id ? { ...x, read: true } : x)))).catch(() => {}); } }}
                   className={`flex flex-col gap-0.5 px-4 py-2.5 border-b border-line text-[13px] leading-snug !text-ink hover:no-underline hover:bg-paper ${n.read ? '' : 'bg-brand-soft'}`}
                 >
-                  <span className="[overflow-wrap:anywhere]">{n.message}</span>
+                  <span className="[overflow-wrap:anywhere]">{notificationMessageLabel(n)}</span>
                   <small className="text-[11.5px] text-muted">{timeAgo(n.createdAt)}</small>
                 </Link>
               ))
@@ -193,7 +194,7 @@ function UserMenu() {
         <span className="grid place-items-center w-9 h-9 rounded-full bg-pine text-white text-sm font-semibold">{initials(user.name)}</span>
         <span className="flex flex-col leading-tight max-md:hidden">
           <span className="font-semibold">{user.name}</span>
-          <small className="text-xs text-muted">{isAdmin ? 'Administrator' : user.role}</small>
+          <small className="text-xs text-muted">{accountRoleLabel(user.role)}</small>
         </span>
       </button>
       {open && (

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import Icon from './Icons.jsx';
+import {userSearchSubtitle} from './roleLabels.mjs';
 import { tw } from './tw.js';
 
 const ICON = { employees: 'users', items: 'box', assignments: 'clipboard', repairs: 'wrench', departments: 'building', categories: 'dashboard', users: 'users' };
@@ -139,7 +140,7 @@ export default function GlobalSearch() {
                     <span className="w-8 h-8 shrink-0 grid place-items-center rounded-lg bg-paper text-brand"><Icon name={ICON[g.type] || 'search'} size={16} /></span>
                     <span className="flex flex-col min-w-0 flex-1">
                       <span className="text-[14px] font-medium truncate"><Mark text={r.title} q={text} /></span>
-                      {r.subtitle && <span className="text-[12.5px] text-muted truncate"><Mark text={r.subtitle} q={text} /></span>}
+                      {r.subtitle && <span className="text-[12.5px] text-muted truncate"><Mark text={g.type==='users'?userSearchSubtitle(r.subtitle):r.subtitle} q={text} /></span>}
                     </span>
                     {r.badge && <span className={`shrink-0 px-2 py-0.5 rounded-md text-[11.5px] font-semibold ${BADGE[r.badge] || 'bg-paper text-muted'}`}>{r.badge}</span>}
                   </button>

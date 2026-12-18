@@ -3,6 +3,7 @@ import { api, fmtDate } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Field, useToast } from '../components/ui.jsx';
 import { initials } from './Employees.jsx';
+import {accountRoleLabel} from '../components/roleLabels.mjs';
 import { tw } from '../components/tw.js';
 
 export default function Profile() {
@@ -50,7 +51,7 @@ export default function Profile() {
         <div className="flex-1 min-w-[240px]">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h2>{user.name}</h2>
-            <span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${isAdmin ? 'bg-brand-soft text-brand' : 'bg-[#EBEEEA] text-muted'}`}>{user.role === 'Admin' ? 'Administrator' : user.role}</span>
+            <span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${isAdmin ? 'bg-brand-soft text-brand' : 'bg-[#EBEEEA] text-muted'}`}>{accountRoleLabel(user.role)}</span>
           </div>
           <dl className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-6 gap-y-3 mt-3.5 [&_dt]:text-xs [&_dt]:text-muted [&_dd]:mt-0.5 [&_dd]:font-medium">
             <div><dt>Email</dt><dd>{user.email}</dd></div>
