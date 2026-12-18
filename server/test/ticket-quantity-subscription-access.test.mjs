@@ -46,8 +46,13 @@ test('explicit staff view permission and administrators can list subscriptions',
  assert.equal(canViewSubscriptions({role:'Staff',permissions:['subscriptionsView']}),true);
  assert.deepEqual(subscriptionScope({role:'Staff',permissions:['subscriptionsView']}),{});
 });
-test('department-scoped users see only subscription rows associated with allowed departments',()=>{
+test('manager subscription permission grants company-wide read access without department restriction',()=>{
  const u={role:'Manager',permissions:['subscriptionsView']};
- assert.deepEqual(subscriptionScope(u,['IT','HR']),{department:{$in:['IT','HR']}});
- assert.deepEqual(subscriptionScope(u,[]),{department:{$in:[]}});
+ assert.deepEqual(subscriptionScope(u,['IT','HR']),{});
+ assert.deepEqual(subscriptionScope(u,[]),{});
+ assert.deepEqual(subscriptionScope({role:'Manager',permissions:[]}),{_id:{$exists:false}});
+});
+test('retired Department User keeps existing scoped subscription access',()=>{
+ const u={role:'Department User',permissions:['subscriptionsView']};
+ assert.deepEqual(subscriptionScope(u,['IT']),{department:{$in:['IT']}});
 });

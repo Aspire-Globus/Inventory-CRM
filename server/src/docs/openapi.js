@@ -478,7 +478,7 @@ export function buildSpec(serverUrl = '/') {
 
       // ---------------- Users ----------------
       '/api/users': {
-        get: { tags: ['Users'], summary: 'List login accounts', description: perm('users'), responses: ok(arr(ref('User'))) },
+        get: { tags: ['Users'], summary: 'List visible login accounts', description: 'Administrators receive all login accounts. Non-admins with notification access receive only their own account. Other users receive 403. For the current account, prefer GET /api/auth/me.', responses: ok(arr(ref('User'))) },
         post: { tags: ['Users'], summary: 'Create a login', description: `Only an Administrator can create Administrators.${perm('users')}`, requestBody: body(ref('UserInput')), responses: created(ref('User')) },
       },
       '/api/users/permissions': { get: { tags: ['Users'], summary: 'Permission keys and their labels', description: perm('users'), responses: ok({ type: 'object', additionalProperties: { type: 'string' } }) } },

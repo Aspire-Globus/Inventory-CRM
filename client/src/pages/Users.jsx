@@ -19,7 +19,7 @@ export const PERMISSION_LABELS = {
   delete: 'Delete records (moves them to the Recycle Bin)',
   notifications: 'Receive change notifications',
   recycleBin: 'View and restore from the Recycle Bin (only Administrators can permanently delete)',
-  subscriptionsView: 'View subscriptions',
+  subscriptionsView: 'View subscriptions (all departments)',
 };
 const ALL = Object.keys(PERMISSION_LABELS);
 const DEFAULT_STAFF = ['inventory', 'departments', 'employees', 'assignments', 'delete'];
@@ -129,7 +129,7 @@ function UserForm({ initial, onSaved, onCancel }) {
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 max-sm:grid-cols-1">
             {ALL.filter(p=>!scoped||p==='subscriptionsView').map(p=><label key={p} className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
               <input type="checkbox" checked={form.permissions.includes(p)} onChange={()=>togglePerm(p)}/>
-              <span>{PERMISSION_LABELS[p]}</span>
+              <span>{p==='subscriptionsView'&&form.role==='Department User'?'View subscriptions (assigned departments)':PERMISSION_LABELS[p]}</span>
             </label>)}
             <label className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
               <input type="checkbox" checked={form.raiseTickets} onChange={e=>setForm(f=>({...f,raiseTickets:e.target.checked}))}/>

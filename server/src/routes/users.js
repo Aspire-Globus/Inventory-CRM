@@ -3,6 +3,8 @@ import Department from '../models/Department.js';
 import { isScoped,isTicketHandler,canTicket,ticketSettingsForAdminSave } from '../services/ticketAccess.js';
 import { Router } from 'express';
 import { canAssignRole } from '../services/userRoles.js';
+import { listVisibleLoginAccounts } from '../services/userReadAccess.js';
+import { requireAdmin } from '../middleware/auth.js';
 import User, { PERMISSIONS, ALL_PERMISSIONS } from '../models/User.js';
 import { asyncHandler, HttpError, pageParams, paged, pageArray } from '../utils/http.js';
 import { diff, moveToTrash, notify } from '../services/audit.js';
@@ -38,19 +40,22 @@ async function scopeFields(req, role, previous) {
 
 }
 
-// Mounted behind requireAuth + requirePerm('users')
+// Mounted behind requireAuth; non-admin compatibility read is self-only.
 const router = Router();
-
-router.get('/permissions', (req, res) => { const { subscriptions, users, ...staffPermissions } = PERMISSIONS; res.json({...staffPermissions,ticketsRaise:'Raise tickets'}); });
 
 router.get(
   '/',
   asyncHandler(async (req, res) => {
-    const users = await User.find().sort({ role: 1, name: 1 });
+    res.set('Cache-Control','private, no-store');
+    const users = await listVisibleLoginAccounts(req.user, () => User.find().sort({ role: 1, name: 1 }));
     const p = pageParams(req.query);
     res.json(p ? pageArray(users, p) : users);
   })
 );
+
+// Everything except the self-only list requires Administrator access.
+router.use(requireAdmin);
+router.get('/permissions', (req, res) => { const { subscriptions, users, ...staffPermissions } = PERMISSIONS; res.json({...staffPermissions,ticketsRaise:'Raise tickets'}); });
 
 router.post(
   '/',

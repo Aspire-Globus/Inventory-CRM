@@ -6,7 +6,7 @@ import { resolveSubscriptionEmployees } from '../services/subscriptionEmployees.
 import { prepareSubscriptionImport, MAX_SUBSCRIPTION_IMPORT_ROWS } from '../services/subscriptionImport.js';
 import { validateSubscription } from '../services/subscriptionForm.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
-import {isScoped,departmentScope} from '../services/ticketAccess.js';
+import {departmentScope} from '../services/ticketAccess.js';
 import {subscriptionScope} from '../services/subscriptionAccess.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { safeTrash } from '../services/safeTrash.js';
@@ -33,7 +33,8 @@ const findEmployees = (ids, departmentId) => Employee.find({
   _id: {$in: ids}, department: departmentId, status: 'Active',
 }).select('_id name employeeId').lean();
 router.get('/', asyncHandler(async (req,res) => {
-  const departments=isScoped(req.user)?await Department.find({_id:{$in:departmentScope(req.user)}}).select('name').lean():[];
+  res.set('Cache-Control','private, no-store');
+  const departments=req.user.role==='Department User'?await Department.find({_id:{$in:departmentScope(req.user)}}).select('name').lean():[];
   const filter=subscriptionScope(req.user,departments.map(d=>d.name));
   res.json(await Subscription.find(filter).sort({name:1,createdAt:-1}).lean());
 }));

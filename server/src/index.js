@@ -88,7 +88,7 @@ app.use('/api/auth', authRoutes); // login is public; /me routes check the token
 
 // Everything below needs a logged-in user.
 // Staff + Admin: full access to inventory, employees, departments, assignments (deletes go to the Recycle Bin).
-// Admin only: users, Recycle Bin (restore / permanent delete) and change notifications.
+// User management remains admin-only; notification-enabled accounts can read their own login.
 // Permissions are set per user on the Users page (Administrators always have all of them).
 app.use('/api/subscriptions', requireAuth, requirePerm('subscriptionsView'), subscriptionRoutes);
 app.use('/api/items', requireAuth, requireUnscoped, writePerm('inventory'), itemRoutes);
@@ -101,7 +101,7 @@ app.use('/api/repairs', requireAuth, requireUnscoped, writePerm('inventory'), re
 app.use('/api/search', requireAuth, requireUnscoped, searchRoutes); // global search (top bar)
 app.use('/api/crm', requireAuth, requireUnscoped, crmRoutes); // employees & departments from the CRM: status / sync / preview
 app.use('/api/reports', requireAuth, requireUnscoped, reportRoutes);
-app.use('/api/users', requireAuth, requireUnscoped, requirePerm('users'), userRoutes);
+app.use('/api/users', requireAuth, userRoutes);
 app.use('/api/trash', requireAuth, requireUnscoped, requirePerm('recycleBin'), trashRoutes);
 app.use('/api/tickets', requireAuth, ticketRoutes);
 app.use('/api/my-departments', requireAuth, scopedRoutes);
