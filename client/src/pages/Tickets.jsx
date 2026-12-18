@@ -69,11 +69,13 @@ function Raise({initialDept,onClose,onSaved}){
   </form></Modal>;
 }
 function Details({id,onClose,onChanged,onSource}){
-  const {ticketHandler,scoped,can,isAdmin}=useAuth();const {data:t,loading,error,reload}=useAsync(()=>api.ticket(id),[id]);const [note,setNote]=useState(''),[next,setNext]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+  const {ticketHandler,scoped,can,isAdmin,user}=useAuth();const {data:t,loading,error,reload}=useAsync(()=>api.ticket(id),[id]);const [note,setNote]=useState(''),[next,setNext]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('');
   const toast=useToast();
-  useEffect(()=>{if(isAdmin&&t?.source&&String(t._id)===String(id))onSource?.(t.source)},[isAdmin,t?.source,t?._id,id,onSource]);
+  useEffect(()=>{if((isAdmin||user?.role==='Staff')&&t?.source&&String(t._id)===String(id))onSource?.(t.source)},[isAdmin,user?.role,t?.source,t?._id,id,onSource]);
   const stock=t?.requestKind==='stock';
-  const manageThis=ticketHandler&&(!stock||isAdmin);
+  const myStaffTicket=user?.role==='Staff'&&String(t?.createdBy)===String(user?._id);
+  const manageThis=ticketHandler&&(!stock||isAdmin)&&!myStaffTicket;
+  const responsePanel=isAdmin||(user?.role==='Staff'&&manageThis);
   const readVersion=useRef('');
   // A successful detail response is displayed before acknowledging its notifications.
   // A newly received update has a different cutoff and is only read after a reload/view.
@@ -93,9 +95,9 @@ function Details({id,onClose,onChanged,onSource}){
     <p className="whitespace-pre-wrap break-words">{t.description}</p>
     {t.attachmentType&&<button className={tw.btn} onClick={()=>api.ticketAttachment(id).catch(e=>setErr(e.message))}>Download photo</button>}
     {manageThis&&stock&&<Link className={tw.btn} to="/inventory">View inventory</Link>}
-    {ticketHandler&&!scoped&&!stock&&<div className="flex gap-2 flex-wrap"><Link className={tw.btn} to={`/assignments?department=${t.department}${t.employee?'':'&tab=department'}`}>Manage assignments</Link><Link className={tw.btn} to="/repairs">Manage repairs</Link></div>}
+    {manageThis&&!scoped&&!stock&&<div className="flex gap-2 flex-wrap"><Link className={tw.btn} to={`/assignments?department=${t.department}${t.employee?'':'&tab=department'}`}>Manage assignments</Link><Link className={tw.btn} to="/repairs">Manage repairs</Link></div>}
     <section className="border border-line rounded-xl p-4"><h3 className="mb-3">Updates &amp; replies</h3><div className="space-y-3 max-h-60 overflow-auto">{t.history.map((h,i)=><div key={i} className="border-l-2 border-brand pl-3"><strong>{h.action}</strong> <small className="text-muted">{h.actor} · {fmtDate(h.at)}</small><p className="whitespace-pre-wrap break-words">{h.note}</p></div>)}</div></section>
-    {isAdmin?<section className="border border-line rounded-xl p-4 space-y-3">
+    {responsePanel?<section className="border border-line rounded-xl p-4 space-y-3">
       <h3 className="text-sm font-semibold">Respond to ticket</h3>
       <Field label="Reply / update note" required><textarea rows={3} maxLength={2000} value={note} disabled={busy} onChange={e=>setNote(e.target.value)} placeholder="Write your response to the requester…"/></Field>
       <div className="flex flex-wrap gap-2">
@@ -104,34 +106,37 @@ function Details({id,onClose,onChanged,onSource}){
       </div>
       <p className="text-xs text-muted">Your reply and any status change will notify the requester.</p>
     </section>:(can('ticketsComment')||ticketHandler)&&<Field label="Comment / update note" required><textarea rows={2} maxLength={2000} value={note} onChange={e=>setNote(e.target.value)}/></Field>}
-    {!isAdmin&&manageThis&&NEXT[t.status]?.length>0&&<Field label="Change status"><select value={next} onChange={e=>setNext(e.target.value)}><option value="">Select status</option>{NEXT[t.status].map(s=><option key={s}>{s}</option>)}</select></Field>}
+    {!responsePanel&&manageThis&&NEXT[t.status]?.length>0&&<Field label="Change status"><select value={next} onChange={e=>setNext(e.target.value)}><option value="">Select status</option>{NEXT[t.status].map(s=><option key={s}>{s}</option>)}</select></Field>}
     {err&&<p className="text-danger">{err}</p>}
-    {!isAdmin&&<div className={tw.formActions}>{can('ticketsComment')&&<button className={tw.btn} disabled={busy||!note.trim()} onClick={()=>save('')}>Add Comment</button>}{manageThis&&next&&<button className={tw.btnPrimary} disabled={busy||!note.trim()} onClick={()=>save(next)}>Update Status</button>}</div>}
+    {!responsePanel&&<div className={tw.formActions}>{can('ticketsComment')&&<button className={tw.btn} disabled={busy||!note.trim()} onClick={()=>save('')}>{myStaffTicket?'Send reply':'Add Comment'}</button>}{manageThis&&next&&<button className={tw.btnPrimary} disabled={busy||!note.trim()} onClick={()=>save(next)}>Update Status</button>}</div>}
   </div>}</Modal>;
 }
 export default function Tickets(){
   const {can,user,isAdmin}=useAuth();
   const staff=user?.role==='Staff';
-  const raiseSaved=()=>{close();setPage(1);reload()};
+  const raiseSaved=()=>{if(staff){chooseSource('mine');reload()}else{close();setPage(1);reload()}};
   const [params,setParams]=useSearchParams();
-  const source=isAdmin?(['staff','manager','other'].includes(params.get('source'))?params.get('source'):'staff'):undefined;
+  const hasInbox=isAdmin||staff;
+  const staffHandler=staff&&can('ticketsManage');
+  const inboxKeys=isAdmin?['staff','manager','other']:staffHandler?['mine','manager','other']:staff?['mine']:[];
+  const source=inboxKeys.includes(params.get('source'))?params.get('source'):inboxKeys[0];
   const [status,setStatus]=useState(()=>isAdmin&&!params.get('open')?'Open':''),[search,setSearch]=useState(''),[priority,setPriority]=useState(''),[type,setType]=useState(''),[page,setPage]=useState(1);
   const [department,setDepartment]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState('');
   const {data:catalog}=useAsync(api.ticketOptions);
   const {data,loading,error,reload}=useTicketList({source,status,search,priority,type,department,from,to,page,limit:25},[user?._id,user?.role,user?.departmentIds,user?.effectivePermissions]);
   useEffect(()=>{if(data?.totalPages&&page>data.totalPages)setPage(data.totalPages);},[data?.totalPages,page]);
   const setFilter=(fn,v)=>{fn(v);setPage(1)};
-  const close=()=>setParams(isAdmin?{source}:{}, {replace:true});
-  const chooseSource=s=>{setStatus('Open');setSearch('');setPriority('');setType('');setDepartment('');setFrom('');setTo('');setPage(1);setParams({source:s})};
+  const close=()=>setParams(hasInbox?{source}:{}, {replace:true});
+  const chooseSource=s=>{setStatus(s==='mine'?'':'Open');setSearch('');setPriority('');setType('');setDepartment('');setFrom('');setTo('');setPage(1);setParams({source:s})};
   const syncSource=s=>{
-    if(!isAdmin||params.get('source')===s)return;
+    if(!hasInbox||!inboxKeys.includes(s)||params.get('source')===s)return;
     setStatus('');setSearch('');setPriority('');setType('');setDepartment('');setFrom('');setTo('');setPage(1);
     setParams({source:s,open:params.get('open')},{replace:true});
   };
   useEffect(()=>{if(isAdmin&&params.get('raise')==='1')setParams({source},{replace:true})},[isAdmin,params,source,setParams]);
-  return <><div className={tw.pageHead}><div><h1>Tickets</h1><p className="text-muted">{isAdmin?'Review and respond to incoming requests':staff&&!can('ticketsManage')?'Inventory and stock requests to administrators':'Inventory requests, replacements and repairs'}</p></div>{!isAdmin&&can('ticketsRaise')&&<button className={tw.btnPrimary} onClick={()=>setParams({raise:'1'})}>+ Raise Ticket</button>}</div>
-    {isAdmin&&<div className="flex flex-wrap gap-2" role="group" aria-label="Ticket requester">
-      {[['staff','IT Admin Tickets'],['manager','Manager Tickets'],...(source==='other'||data?.sourceCounts?.other?[['other','Other / legacy tickets']]:[])].map(([key,label])=><button key={key} type="button" aria-pressed={source===key} onClick={()=>chooseSource(key)} className={(source===key?tw.btnPrimary:tw.btn)+' !h-12 !px-5'}>
+  return <><div className={tw.pageHead}><div><h1>Tickets</h1><p className="text-muted">{isAdmin?'Review and respond to incoming requests':staff?source==='mine'?'Track your requests and replies from administrators':'Review and respond to incoming department requests':'Inventory requests, replacements and repairs'}</p></div>{!isAdmin&&can('ticketsRaise')&&<button className={tw.btnPrimary} onClick={()=>setParams(staff?{source,raise:'1'}:{raise:'1'})}>+ Raise Ticket</button>}</div>
+    {hasInbox&&<div className="flex flex-wrap gap-2" role="group" aria-label="Ticket inbox">
+      {[[isAdmin?'staff':'mine',isAdmin?'IT Admin Tickets':'My Tickets'],...(isAdmin||staffHandler?[['manager','Manager Tickets']]:[]),...((isAdmin||staffHandler)&&(source==='other'||data?.sourceCounts?.other)?[['other','Other / legacy tickets']]:[])].map(([key,label])=><button key={key} type="button" aria-pressed={source===key} onClick={()=>chooseSource(key)} className={(source===key?tw.btnPrimary:tw.btn)+' !h-12 !px-5'}>
         <span>{label}</span><span className={'rounded-md px-1.5 py-0.5 text-xs '+(source===key?'bg-white/20':'bg-paper text-muted')}>{data?.sourceCounts?.[key]??'—'}</span>
         {!!data?.sourceUnread?.[key]&&<span className="rounded-full bg-danger !text-white px-1.5 min-w-[20px] text-center leading-5 text-xs font-bold" aria-label={data.sourceUnread[key]+' unread notifications'}>{badgeText(data.sourceUnread[key])}</span>}
       </button>)}
@@ -143,8 +148,8 @@ export default function Tickets(){
           {unread>0&&<span className="rounded-full bg-danger !text-white px-1.5 min-w-[20px] text-center leading-5 text-xs font-bold" title={unread+' unread ticket notifications'} aria-label={unread+' unread ticket notifications'}>{badgeText(unread)}</span>}
         </button>;
       })}</div>
-      <div className="grid md:grid-cols-3 gap-3 p-4"><Field label="Search tickets"><input value={search} onChange={e=>setFilter(setSearch,e.target.value)} placeholder="Ticket, item, serial number, department…"/></Field><Field label="Priority"><SearchSelect value={priority} onChange={v=>setFilter(setPriority,v)} options={[{value:'',label:'All priorities'},...options(PRIORITIES)]}/></Field><Field label="Request type"><SearchSelect value={type} onChange={v=>setFilter(setType,v)} options={[{value:'',label:'All types'},...options(isAdmin&&source==='manager'?TYPES:isAdmin||staff?[...TYPES,'Low stock']:TYPES)]}/></Field><Field label="Department"><SearchSelect value={department} onChange={v=>setFilter(setDepartment,v)} options={[{value:'',label:'All departments'},...((staff||user?.role==='Admin')?[{value:'stock',label:'Inventory stock'}]:[]),...(catalog?.departments||[]).map(d=>({value:d._id,label:d.name}))]}/></Field><Field label="From date"><input type="date" value={from} onChange={e=>setFilter(setFrom,e.target.value)}/></Field><Field label="To date"><input type="date" min={from||undefined} value={to} onChange={e=>setFilter(setTo,e.target.value)}/></Field></div>
-      {loading?<Empty>Loading tickets…</Empty>:error?<p className="p-4 text-danger">{error.message}</p>:!data?.data?.length?<Empty>No tickets found.</Empty>:<div className={tw.tableWrap}><table className={tw.table}><thead><tr>{['Ticket','Department','Request','Quantity','Priority','Status','Raised','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{data.data.map(t=><tr key={t._id}><td><strong>{t.code}</strong>{t.unreadCount>0&&<span className="ml-2 inline-block rounded-full bg-danger !text-white px-1.5 text-xs font-semibold" title={t.unreadCount+' unread notifications'}>{badgeText(t.unreadCount)}</span>}<small className="block text-muted">{t.requesterName}</small></td><td>{t.departmentName}</td><td><strong>{t.itemName}</strong><small className="block text-muted">{t.type}</small></td><td>{t.quantity}</td><td>{badge(t.priority)}</td><td>{badge(t.status)}</td><td>{fmtDate(t.createdAt)}</td><td><button className={tw.btnSm} onClick={()=>setParams(isAdmin?{source,open:t._id}:{open:t._id})}>{isAdmin?'Review':'View'}</button></td></tr>)}</tbody></table></div>}
+      <div className="grid md:grid-cols-3 gap-3 p-4"><Field label="Search tickets"><input value={search} onChange={e=>setFilter(setSearch,e.target.value)} placeholder="Ticket, item, serial number, department…"/></Field><Field label="Priority"><SearchSelect value={priority} onChange={v=>setFilter(setPriority,v)} options={[{value:'',label:'All priorities'},...options(PRIORITIES)]}/></Field><Field label="Request type"><SearchSelect value={type} onChange={v=>setFilter(setType,v)} options={[{value:'',label:'All types'},...options(hasInbox&&source==='manager'?TYPES:isAdmin||staff?[...TYPES,'Low stock']:TYPES)]}/></Field><Field label="Department"><SearchSelect value={department} onChange={v=>setFilter(setDepartment,v)} options={[{value:'',label:'All departments'},...((staff||user?.role==='Admin')?[{value:'stock',label:'Inventory stock'}]:[]),...(catalog?.departments||[]).map(d=>({value:d._id,label:d.name}))]}/></Field><Field label="From date"><input type="date" value={from} onChange={e=>setFilter(setFrom,e.target.value)}/></Field><Field label="To date"><input type="date" min={from||undefined} value={to} onChange={e=>setFilter(setTo,e.target.value)}/></Field></div>
+      {loading?<Empty>Loading tickets…</Empty>:error?<p className="p-4 text-danger">{error.message}</p>:!data?.data?.length?<Empty>No tickets found.</Empty>:<div className={tw.tableWrap}><table className={tw.table}><thead><tr>{['Ticket','Department','Request','Quantity','Priority','Status','Raised','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{data.data.map(t=><tr key={t._id}><td><strong>{t.code}</strong>{t.unreadCount>0&&<span className="ml-2 inline-block rounded-full bg-danger !text-white px-1.5 text-xs font-semibold" title={t.unreadCount+' unread notifications'}>{badgeText(t.unreadCount)}</span>}<small className="block text-muted">{t.requesterName}</small></td><td>{t.departmentName}</td><td><strong>{t.itemName}</strong><small className="block text-muted">{t.type}</small></td><td>{t.quantity}</td><td>{badge(t.priority)}</td><td>{badge(t.status)}</td><td>{fmtDate(t.createdAt)}</td><td><button className={tw.btnSm} onClick={()=>setParams(hasInbox?{source,open:t._id}:{open:t._id})}>{isAdmin||(staffHandler&&source!=='mine')?'Review':'View'}</button></td></tr>)}</tbody></table></div>}
       <div className="p-4 flex justify-end gap-2 items-center"><span className="text-muted text-sm">{data?.total||0} tickets · Page {page} of {data?.totalPages||1}</span><button className={tw.btnSm} disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><button className={tw.btnSm} disabled={page>=(data?.totalPages||1)} onClick={()=>setPage(p=>p+1)}>Next</button></div></section>
       {!isAdmin&&can('ticketsRaise')&&params.get('raise')==='1'&&(staff?<StaffStockTicket onClose={close} onSaved={raiseSaved}/>:<Raise initialDept={params.get('department')} onClose={close} onSaved={raiseSaved}/>)}
       {params.get('open')&&<Details key={params.get('open')} id={params.get('open')} onClose={close} onChanged={reload} onSource={syncSource}/>}

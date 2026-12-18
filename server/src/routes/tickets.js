@@ -5,7 +5,7 @@ import mongoose from 'mongoose';
 import crypto from 'node:crypto';
 import Ticket,{REQUEST_TYPES,PRIORITIES} from '../models/Ticket.js';
 import User from '../models/User.js';
-import {TICKET_SOURCES,ticketSource,sourceFilters,adminTicketSource,summarizeSourceUnread} from '../services/ticketSources.js';
+import {ticketInboxKeys,ticketInboxSource,ticketInboxFilters,ticketInboxSourceForTicket,summarizeInboxUnread} from '../services/ticketSources.js';
 import Notification from '../models/Notification.js';
 import { unreadTicketAlerts, ticketReadFilter, summarizeTicketTabs } from '../services/ticketReadState.js';
 import Category from '../models/Category.js';
@@ -36,11 +36,12 @@ router.get('/options',asyncHandler(async(req,res)=>{
 router.get('/',asyncHandler(async(req,res)=>{
   res.set('Cache-Control','private, no-store');
   const f={...ticketScope(req.user)};
-  const source=adminTicketSource(req.user,req.query.source);
-  // Only the admin inbox uses role tabs. Permissions and list filters remain
-  // separate so search and department filters cannot overwrite the role filter.
+  const source=ticketInboxSource(req.user,req.query.source);
+  const sourceKeys=ticketInboxKeys(req.user);
+  // Admin and IT Admin inbox tabs use server-side filters. Keep authorization
+  // separate from search, department, and status filters.
   const legacyUsers=source?await User.find({role:{$in:['Staff','Manager','Department User']}}).select('_id role').lean():[];
-  const groups=source?sourceFilters(legacyUsers):null;
+  const groups=source?ticketInboxFilters(req.user,legacyUsers):null;
   if(source)f.$and=[groups[source]];
   if(PRIORITIES.includes(req.query.priority))f.priority=req.query.priority;
   if(REQUEST_TYPES.includes(req.query.type))f.type=req.query.type;
@@ -71,10 +72,10 @@ router.get('/',asyncHandler(async(req,res)=>{
   let summary={};
   if(source){
     const [sourceTotals,unreadTickets]=await Promise.all([
-      Promise.all(TICKET_SOURCES.map(s=>Ticket.countDocuments(groups[s]))),
-      unreadGroups.length?Ticket.find({_id:{$in:unreadGroups.map(r=>r._id)}}).select('_id requesterRole requestKind createdBy').lean():[],
+      Promise.all(sourceKeys.map(s=>Ticket.countDocuments(groups[s]))),
+      unreadGroups.length?Ticket.find({$and:[ticketScope(req.user),{_id:{$in:unreadGroups.map(r=>r._id)}}]}).select('_id requesterRole requestKind createdBy').lean():[],
     ]);
-    summary={source,sourceCounts:Object.fromEntries(TICKET_SOURCES.map((s,i)=>[s,sourceTotals[i]])),sourceUnread:summarizeSourceUnread(unreadGroups,unreadTickets,legacyUsers)};
+    summary={source,sourceCounts:Object.fromEntries(sourceKeys.map((s,i)=>[s,sourceTotals[i]])),sourceUnread:summarizeInboxUnread(req.user,unreadGroups,unreadTickets,legacyUsers)};
   }
   res.json({...paged(rows.map(r=>({...r,unreadCount:unreadByTicket[String(r._id)]||0})),total,p),statusCounts:counts,statusUnread:unread,...summary});
 }));
@@ -107,9 +108,9 @@ router.get('/:id',asyncHandler(async(req,res)=>{
   const readThrough=new Date();
   const ticket=await scopedTicket(req);
   let source;
-  if(req.user.role==='Admin'){
+  if(ticketInboxKeys(req.user).length){
     const role=ticket.requesterRole|| (ticket.requestKind==='stock'?'Staff':(await User.findById(ticket.createdBy).select('role').lean())?.role);
-    source=ticketSource(ticket,role);
+    source=ticketInboxSourceForTicket(req.user,ticket,role);
   }
   res.json({...ticket.toObject(),source,notificationReadThrough:readThrough.toISOString()});
 }));
@@ -130,7 +131,7 @@ router.get('/:id/attachment',asyncHandler(async(req,res)=>{
 }));
 router.patch('/:id/status',asyncHandler(async(req,res)=>{
   const t=await scopedTicket(req);
-  if(!canManageTicket(req.user,t))throw new HttpError(403,t.requestKind==='stock'?'Only administrators can change stock request status':'Only IT ticket handlers and administrators can change status');
+  if(!canManageTicket(req.user,t))throw new HttpError(403,t.requestKind==='stock'?'Only administrators can change stock request status':req.user.role==='Staff'&&String(t.createdBy)===String(req.user._id)?'You cannot approve or change the status of your own request':'Only IT ticket handlers and administrators can change status');
   const status=req.body.status,note=text(req.body.note,2000);
   if(!TICKET_TRANSITIONS[t.status]?.includes(status)||!note)throw new HttpError(400,'Choose a valid next status and add an update note');
   const updated=await Ticket.findOneAndUpdate({_id:t._id,status:t.status},{$set:{status},$push:{history:{actor:req.user.name,action:status,note,at:new Date()}}},{new:true,runValidators:true});

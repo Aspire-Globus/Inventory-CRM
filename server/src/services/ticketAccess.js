@@ -44,7 +44,7 @@ export const canViewDepartment = (u, id) => !isScoped(u) || departmentScope(u).i
 const none=()=>({_id:{$exists:false}});
 // Stock requests go to administrators only; IT handlers can still see their own
 // stock requests and continue handling the regular department tickets.
-export const canManageTicket=(u,t)=>isTicketHandler(u)&&(u.role==='Admin'||t.requestKind!=='stock');
+export const canManageTicket=(u,t)=>isTicketHandler(u)&&(u.role==='Admin'||(t.requestKind!=='stock'&&!(u.role==='Staff'&&String(t.createdBy)===String(u._id))));
 export const ticketScope = u => !canTicket(u,'ticketsView') ? none() : u.role==='Admin' ? {} : isTicketHandler(u) ? {$nor:[{requestKind:'stock',createdBy:{$ne:u._id}}]} : u.role === 'Manager'
   ? { department: { $in: departmentScope(u) } }
   : { createdBy: u._id, ...(isScoped(u) ? { department: { $in: departmentScope(u) } } : {}) };

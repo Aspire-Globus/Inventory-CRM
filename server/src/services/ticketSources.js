@@ -1,3 +1,4 @@
+import {isTicketHandler,ticketScope} from './ticketAccess.js';
 // Snapshot the role at creation; old tickets without a role use the stock
 // request kind first, then the current requester account if it still exists.
 export const TICKET_SOURCES=['staff','manager','other'];
@@ -22,5 +23,47 @@ export function summarizeSourceUnread(groups,tickets,users){
   const roles=new Map(users.map(u=>[String(u._id),u.role]));
   const groupCounts=new Map(groups.map(g=>[String(g._id),g.count]));
   for(const t of tickets)counts[ticketSource(t,roles.get(String(t.createdBy)))]+=groupCounts.get(String(t._id))||0;
+  return counts;
+}
+
+// IT Admin is a frontend label for Staff. Their own requests form a separate
+// inbox, regardless of any later role changes. Incoming tabs require the
+// existing IT-handler permission and are always intersected with ticketScope.
+export function ticketInboxKeys(user){
+  if(user?.role==='Admin')return TICKET_SOURCES;
+  if(user?.role==='Staff')return isTicketHandler(user)?['mine','manager','other']:['mine'];
+  return [];
+}
+export function ticketInboxSource(user,source){
+  const keys=ticketInboxKeys(user);
+  return keys.includes(source)?source:keys[0]||null;
+}
+export function ticketInboxFilters(user,users){
+  const keys=ticketInboxKeys(user),roleFilters=sourceFilters(users);
+  const predicates=user?.role==='Staff'?{
+    mine:{createdBy:user._id},
+    manager:{$and:[{createdBy:{$ne:user._id}},roleFilters.manager]},
+    other:{$and:[{createdBy:{$ne:user._id}},{$nor:[roleFilters.manager]}]},
+  }:roleFilters;
+  return Object.fromEntries(keys.map(key=>[key,{$and:[ticketScope(user),predicates[key]]}]));
+}
+export function ticketInboxSourceForTicket(user,ticket,legacyRole){
+  const source=ticketSource(ticket,legacyRole);
+  if(user?.role==='Staff'){
+    if(String(ticket.createdBy)===String(user._id))return 'mine';
+    return source==='manager'?'manager':'other';
+  }
+  return source;
+}
+export function summarizeInboxUnread(user,groups,tickets,users){
+  const counts=Object.fromEntries(ticketInboxKeys(user).map(key=>[key,0]));
+  const roles=new Map(users.map(u=>[String(u._id),u.role]));
+  const byTicket=new Map(groups.map(g=>[String(g._id),g.count]));
+  // The route provides only authorized tickets, so counts cannot leak private
+  // stock requests or unrelated department tickets.
+  for(const t of tickets){
+    const key=ticketInboxSourceForTicket(user,t,roles.get(String(t.createdBy)));
+    if(Object.hasOwn(counts,key))counts[key]+=byTicket.get(String(t._id))||0;
+  }
   return counts;
 }
