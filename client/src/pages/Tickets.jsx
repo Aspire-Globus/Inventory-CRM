@@ -140,14 +140,14 @@ export default function Tickets(){
   return <><div className={tw.pageHead}><div><h1>Tickets</h1><p className="text-muted">{isAdmin?'Review and respond to incoming requests':staff?source==='mine'?'Track your requests and replies from administrators':'Review and respond to incoming department requests':'Inventory requests, replacements and repairs'}</p></div>{!isAdmin&&can('ticketsRaise')&&<button className={tw.btnPrimary} onClick={()=>setParams(staff?{source,raise:'1'}:{raise:'1'})}>+ Raise Ticket</button>}</div>
     {hasInbox&&<div className="flex flex-wrap gap-2" role="group" aria-label="Ticket inbox">
       {[[isAdmin?'staff':'mine',isAdmin?'IT Admin Tickets':'My Tickets'],...(isAdmin||staffHandler?[['manager','Manager Tickets']]:[])].map(([key,label])=><button key={key} type="button" aria-pressed={source===key} onClick={()=>chooseSource(key)} className={(source===key?tw.btnPrimary:tw.btn)+' !h-12 !px-5'}>
-        <span>{label}</span><span className={'rounded-md px-1.5 py-0.5 text-xs '+(source===key?'bg-white/20':'bg-paper text-muted')}>{data?.sourceCounts?.[key]??'—'}</span>
+        <span>{label}</span>
         {!!data?.sourceUnread?.[key]&&<span className="rounded-full bg-danger !text-white px-1.5 min-w-[20px] text-center leading-5 text-xs font-bold" aria-label={data.sourceUnread[key]+' unread notifications'}>{badgeText(data.sourceUnread[key])}</span>}
       </button>)}
     </div>}
     <section className={tw.card}>{!myTickets&&<><div className="flex flex-wrap gap-2 p-4 border-b border-line">{['',...STATUS].map(s=>{
-        const key=s||'all',count=data?.statusCounts?.[key],unread=data?.statusUnread?.[key]||0;
+        const key=s||'all',unread=data?.statusUnread?.[key]||0;
         return <button key={s} aria-pressed={s===status} onClick={()=>setFilter(setStatus,s)} className={s===status?tw.btnPrimary:tw.btn}>
-          {s||'All Tickets'} <span className={'rounded-md px-1.5 py-0.5 text-xs '+(s===status?'bg-white/20 text-white':'bg-paper text-muted')} aria-label={count===undefined?'Ticket count loading':count+' tickets'}>{count??'—'}</span>
+          {s||'All Tickets'}
           {unread>0&&<span className="rounded-full bg-danger !text-white px-1.5 min-w-[20px] text-center leading-5 text-xs font-bold" title={unread+' unread ticket notifications'} aria-label={unread+' unread ticket notifications'}>{badgeText(unread)}</span>}
         </button>;
       })}</div>
