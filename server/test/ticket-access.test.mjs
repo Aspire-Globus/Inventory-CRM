@@ -66,8 +66,10 @@ test('legacy audit notifications remain independent of ticket notifications',()=
   assert.equal(canReceiveNotifications(u),true);
   assert.deepEqual(ticketNotificationScope(u),{_id:{$exists:false}});
 });
-test('administrator always has every ticket permission',()=>{
+test('administrator can review and manage tickets but cannot raise a new one',()=>{
   const u={role:'Admin',ticketPermissions:[]};
-  assert.equal(ticketPermissionsFor(u).length,5);
+  assert.equal(ticketPermissionsFor(u).length,4);
+  assert.equal(canTicket(u,'ticketsRaise'),false);
+  for(const p of ['ticketsView','ticketsComment','ticketsManage','ticketsNotifications'])assert.equal(canTicket(u,p),true);
   assert.equal(canReceiveNotifications(u),true);
 });

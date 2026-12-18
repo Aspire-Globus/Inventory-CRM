@@ -4,6 +4,8 @@ import {Router} from 'express';
 import mongoose from 'mongoose';
 import crypto from 'node:crypto';
 import Ticket,{REQUEST_TYPES,PRIORITIES} from '../models/Ticket.js';
+import User from '../models/User.js';
+import {TICKET_SOURCES,ticketSource,sourceFilters,adminTicketSource,summarizeSourceUnread} from '../services/ticketSources.js';
 import Notification from '../models/Notification.js';
 import { unreadTicketAlerts, ticketReadFilter, summarizeTicketTabs } from '../services/ticketReadState.js';
 import Category from '../models/Category.js';
@@ -34,10 +36,16 @@ router.get('/options',asyncHandler(async(req,res)=>{
 router.get('/',asyncHandler(async(req,res)=>{
   res.set('Cache-Control','private, no-store');
   const f={...ticketScope(req.user)};
+  const source=adminTicketSource(req.user,req.query.source);
+  // Only the admin inbox uses role tabs. Permissions and list filters remain
+  // separate so search and department filters cannot overwrite the role filter.
+  const legacyUsers=source?await User.find({role:{$in:['Staff','Manager','Department User']}}).select('_id role').lean():[];
+  const groups=source?sourceFilters(legacyUsers):null;
+  if(source)f.$and=[groups[source]];
   if(PRIORITIES.includes(req.query.priority))f.priority=req.query.priority;
   if(REQUEST_TYPES.includes(req.query.type))f.type=req.query.type;
   if(req.query.department==='stock')f.requestKind='stock';
-  else if(req.query.department&&mongoose.isValidObjectId(req.query.department))f.$and=[{department:req.query.department}];
+  else if(req.query.department&&mongoose.isValidObjectId(req.query.department))(f.$and??=[]).push({department:req.query.department});
   if(req.query.from||req.query.to){
     const validDay=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v));
     if(req.query.from&&!validDay(req.query.from)||req.query.to&&!validDay(req.query.to))throw new HttpError(400,'Invalid date filter');
@@ -60,7 +68,15 @@ router.get('/',asyncHandler(async(req,res)=>{
   const visibleUnread=unreadGroups.length?await Ticket.find({$and:[f,{_id:{$in:unreadGroups.map(r=>r._id)}}]}).select('_id status').lean():[];
   const {counts,unread,unreadByTicket}=summarizeTicketTabs(totals,unreadGroups,visibleUnread);
   const total=TICKET_STATUSES.includes(req.query.status)?counts[req.query.status]:counts.all;
-  res.json({...paged(rows.map(r=>({...r,unreadCount:unreadByTicket[String(r._id)]||0})),total,p),statusCounts:counts,statusUnread:unread});
+  let summary={};
+  if(source){
+    const [sourceTotals,unreadTickets]=await Promise.all([
+      Promise.all(TICKET_SOURCES.map(s=>Ticket.countDocuments(groups[s]))),
+      unreadGroups.length?Ticket.find({_id:{$in:unreadGroups.map(r=>r._id)}}).select('_id requesterRole requestKind createdBy').lean():[],
+    ]);
+    summary={source,sourceCounts:Object.fromEntries(TICKET_SOURCES.map((s,i)=>[s,sourceTotals[i]])),sourceUnread:summarizeSourceUnread(unreadGroups,unreadTickets,legacyUsers)};
+  }
+  res.json({...paged(rows.map(r=>({...r,unreadCount:unreadByTicket[String(r._id)]||0})),total,p),statusCounts:counts,statusUnread:unread,...summary});
 }));
 router.post('/',requireTicketPerm('ticketsRaise'),departmentPhoto,asyncHandler(async(req,res)=>{
   const b=req.body, type=b.type, priority=b.priority;
@@ -70,7 +86,7 @@ router.post('/',requireTicketPerm('ticketsRaise'),departmentPhoto,asyncHandler(a
     const item=type==='Low stock'?await Item.findOne({_id:b.itemId,status:'Active'}).select('name category status totalQuantity assignedQuantity outOfServiceQuantity').lean():null;
     const fields=stockTicketFields(b,item);
     if(type==='New inventory')validateStockCategory(fields,await Category.exists({name:fields.category}));
-    const t=await Ticket.create({...fields,code:'TKT-'+crypto.randomBytes(6).toString('hex').toUpperCase(),createdBy:req.user._id,requesterName:req.user.name,priority,attachment:req.file?.buffer,attachmentType:req.file?.mimetype,history:[{actor:req.user.name,action:'Raised'}]});
+    const t=await Ticket.create({...fields,code:'TKT-'+crypto.randomBytes(6).toString('hex').toUpperCase(),createdBy:req.user._id,requesterName:req.user.name,requesterRole:req.user.role,priority,attachment:req.file?.buffer,attachmentType:req.file?.mimetype,history:[{actor:req.user.name,action:'Raised'}]});
     await alert(req,t,'ticket_created',t.code+' — '+req.user.name+' requested '+fields.itemName+' × '+fields.quantity+' ('+type+')');
     return res.status(201).json({_id:t._id,code:t.code,status:t.status});
   }
@@ -82,7 +98,7 @@ router.post('/',requireTicketPerm('ticketsRaise'),departmentPhoto,asyncHandler(a
   const itemName=first?ticketItemSummary(assignedItems):text(b.itemName,200);
   const description=text(b.description,3000),quantity=Number(b.quantity);
   if(!itemName||!description)throw new HttpError(400,'Enter an item and description');
-  const t=await Ticket.create({code:'TKT-'+crypto.randomBytes(6).toString('hex').toUpperCase(),department:department._id,departmentName:department.name,createdBy:req.user._id,requesterName:req.user.name,employee:employee?._id,employeeName:employee?.name||'Department',assignment:assignedItems.length===1?first.assignment:undefined,assignmentKind:assignedItems.length===1?first.assignmentKind:undefined,serialNumber:resolveTicketSerial(b,assignedItems),assignedItems:assignedItems.length?assignedItems:undefined,category:first?.category||text(b.category,200),type,priority,itemName,description,quantity,attachment:req.file?.buffer,attachmentType:req.file?.mimetype,history:[{actor:req.user.name,action:'Raised'}]});
+  const t=await Ticket.create({code:'TKT-'+crypto.randomBytes(6).toString('hex').toUpperCase(),department:department._id,departmentName:department.name,createdBy:req.user._id,requesterName:req.user.name,requesterRole:req.user.role,employee:employee?._id,employeeName:employee?.name||'Department',assignment:assignedItems.length===1?first.assignment:undefined,assignmentKind:assignedItems.length===1?first.assignmentKind:undefined,serialNumber:resolveTicketSerial(b,assignedItems),assignedItems:assignedItems.length?assignedItems:undefined,category:first?.category||text(b.category,200),type,priority,itemName,description,quantity,attachment:req.file?.buffer,attachmentType:req.file?.mimetype,history:[{actor:req.user.name,action:'Raised'}]});
   await alert(req,t,'ticket_created',t.code+' — '+department.name+' requested '+itemName);
   res.status(201).json({_id:t._id,code:t.code,status:t.status});
 }));
@@ -90,7 +106,12 @@ router.get('/:id',asyncHandler(async(req,res)=>{
   res.set('Cache-Control','private, no-store');
   const readThrough=new Date();
   const ticket=await scopedTicket(req);
-  res.json({...ticket.toObject(),notificationReadThrough:readThrough.toISOString()});
+  let source;
+  if(req.user.role==='Admin'){
+    const role=ticket.requesterRole|| (ticket.requestKind==='stock'?'Staff':(await User.findById(ticket.createdBy).select('role').lean())?.role);
+    source=ticketSource(ticket,role);
+  }
+  res.json({...ticket.toObject(),source,notificationReadThrough:readThrough.toISOString()});
 }));
 // Mark only notifications for this viewed ticket and this account. The cutoff
 // comes from the detail response so a newer update arriving later stays unread.

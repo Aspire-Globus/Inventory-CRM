@@ -12,10 +12,11 @@ const base={type:'New inventory',itemName:' Logitech Mouse ',category:'Mouse',qu
 const item={_id:'item',name:'Dell keyboard',category:'Keyboard',status:'Active',totalQuantity:20,assignedQuantity:16,outOfServiceQuantity:3,unitPrice:999};
 const restock={type:'Low stock',quantity:'5',itemId:'item',description:'Stock running low'};
 
-test('staff raise stock requests only; manager and administrator retain existing request choices',()=>{
+test('staff raise stock requests only; manager retains existing request choices; admin cannot raise',()=>{
  assert.deepEqual(requestTypesFor(staff),['New inventory','Low stock']);
  assert.deepEqual(requestTypesFor(it),requestTypesFor(staff));
- for(const u of [manager,admin])assert.deepEqual(requestTypesFor(u),['New inventory','Replacement','Repair','Additional quantity','Other']);
+ assert.deepEqual(requestTypesFor(manager),['New inventory','Replacement','Repair','Additional quantity','Other']);
+ assert.deepEqual(requestTypesFor(admin),[]);
 });
 test('staff new inventory requests do not have an employee, assignment, serial or department',()=>{
  const fields=stockTicketFields({...base,requestKind:'department',department:'forged',employee:'forged',serialNumber:'x',assignment:'forged',createdBy:'forged',status:'Approved'});

@@ -24,7 +24,7 @@ export function ticketSettingsForAdminSave(designation,raiseTickets) {
 }
 export function ticketPermissionsFor(u) {
   if (!u) return [];
-  if (u.role==='Admin') return [...TICKET_PERMISSION_KEYS];
+  if (u.role==='Admin') return TICKET_PERMISSION_KEYS.filter(p=>p!=='ticketsRaise');
   // Old accounts without configured settings had the standard Raise Ticket access.
   const raises=Array.isArray(u.ticketPermissions)
     ? u.ticketPermissions.includes('ticketsView')&&u.ticketPermissions.includes('ticketsRaise')

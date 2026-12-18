@@ -65,7 +65,7 @@ export function AuthProvider({ children }) {
 
   // Permissions come from the server (Administrators have all of them).
   const isAdmin = user?.role === 'Admin';
-  const can = (perm) => Boolean(user) && (isAdmin || (perm !== 'subscriptions' && (user.effectivePermissions || user.permissions || []).includes(perm)));
+  const can = (perm) => Boolean(user) && !(isAdmin&&perm==='ticketsRaise') && (isAdmin || (perm !== 'subscriptions' && (user.effectivePermissions || user.permissions || []).includes(perm)));
   const scoped = ['Manager','Department User'].includes(user?.role);
   const value = { user, setUser, ready, login, logout, isAdmin, can, scoped, ticketHandler: can('ticketsManage') };
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;

@@ -9,7 +9,7 @@ const schema=new mongoose.Schema({
   requestKind:{type:String,enum:['department','stock'],default:'department'},
   inventoryItem:{type:oid,ref:'Item'}, availableAtRequest:Number,totalAtRequest:Number,
   department:{type:oid,ref:'Department',required:function(){return this.requestKind!=='stock';}}, departmentName:{type:String,required:true},
-  createdBy:{type:oid,ref:'User',required:true}, requesterName:String,
+  createdBy:{type:oid,ref:'User',required:true}, requesterName:String, requesterRole:{type:String,enum:['Admin','Staff','Manager','Department User']},
   employee:{type:oid,ref:'Employee'}, employeeName:String,
   assignment:{type:oid}, assignmentKind:{type:String,enum:['employee','department']},
   assignedItems:{type:[{_id:false,assignment:{type:oid,required:true},assignmentKind:{type:String,enum:['employee','department'],required:true},itemName:{type:String,required:true},category:String,serialNumber:String,quantity:{type:Number,min:1,max:100,required:true}}],default:undefined},
@@ -23,4 +23,5 @@ const schema=new mongoose.Schema({
 },{timestamps:true});
 schema.index({department:1,status:1,createdAt:-1});
 schema.index({createdBy:1,createdAt:-1});
+schema.index({requesterRole:1,status:1,createdAt:-1});
 export default mongoose.model('Ticket',schema);

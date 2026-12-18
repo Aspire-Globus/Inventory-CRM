@@ -4,7 +4,7 @@ export const DEPARTMENT_REQUEST_TYPES=['New inventory','Replacement','Repair','A
 export const STOCK_REQUEST_TYPES=['New inventory','Low stock'];
 export const REQUEST_TYPES=[...new Set([...DEPARTMENT_REQUEST_TYPES,...STOCK_REQUEST_TYPES])];
 export const isStockRequester=user=>user?.role==='Staff';
-export const requestTypesFor=user=>isStockRequester(user)?STOCK_REQUEST_TYPES:DEPARTMENT_REQUEST_TYPES;
+export const requestTypesFor=user=>user?.role==='Admin'?[]:isStockRequester(user)?STOCK_REQUEST_TYPES:DEPARTMENT_REQUEST_TYPES;
 export function stockAvailable(item) {
   return Number(item.totalQuantity||0)-Number(item.assignedQuantity||0)-Number(item.outOfServiceQuantity||0);
 }
