@@ -1,11 +1,14 @@
 import {isScoped,ticketNotificationScope} from '../services/ticketAccess.js';
 import { Router } from 'express';
+import { unreadNotificationFilters } from '../services/notificationCounts.js';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 import { asyncHandler, pageParams, paged, pageArray } from '../utils/http.js';
 
 // Mounted behind requireAuth + requirePerm(...)
 const router = Router();
+// Notification counts and lists must never come from a browser/proxy cache.
+router.use((req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 // Subscription activity is confidential to administrators.
 const visibility = (req) => {
   const u=req.user;
@@ -45,7 +48,12 @@ router.get(
 router.get(
   '/unread-count',
   asyncHandler(async (req, res) => {
-    res.json({ count: await Notification.countDocuments({ ...visibility(req), readBy: { $ne: req.user._id } }) });
+    const { total, tickets } = unreadNotificationFilters(visibility(req), req.user._id);
+    const [count, ticketCount] = await Promise.all([
+      Notification.countDocuments(total),
+      Notification.countDocuments(tickets),
+    ]);
+    res.json({ count, ticketCount });
   })
 );
 

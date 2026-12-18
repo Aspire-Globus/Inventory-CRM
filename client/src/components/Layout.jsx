@@ -8,6 +8,7 @@ import { initials } from '../pages/Employees.jsx';
 import { api } from '../api.js';
 import { notificationLink, timeAgo } from '../pages/Notifications.jsx';
 import { tw } from './tw.js';
+import { loadNotificationBadgeCounts, badgeText } from './notificationBadgeCounts.mjs';
 
 // The Aspire mark: an asset tag with its punched hole
 export function BrandMark({ className = '', dark = true }) {
@@ -27,9 +28,9 @@ export function BrandMark({ className = '', dark = true }) {
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
+  { to: '/departments', label: 'Departments', icon: 'building' },
   { to: '/inventory', label: 'Inventory', icon: 'box' },
   { to: '/assignments', label: 'Assignments', icon: 'clipboard' },
-  { to: '/departments', label: 'Departments', icon: 'building' },
   { to: '/repairs', label: 'Repairs', icon: 'wrench', badge: 'repairs' },
   { to: '/subscriptions', label: 'Subscriptions', icon: 'clipboard', perm:'subscriptionsView' },
   { to: '/tickets', label: 'Tickets', icon: 'clipboard', perm:'ticketsView' },
@@ -39,29 +40,54 @@ const NAV = [
   { to: '/recycle-bin', label: 'Recycle Bin', icon: 'trash', perm: 'recycleBin' },
 ];
 
-// Bell with unread count + latest changes (admins only). Refreshes after mutations and polls every 15 s.
-function NotificationBell() {
-  const navigate = useNavigate();
-
-  const [count, setCount] = useState(0);
-  const [open, setOpen] = useState(false);
-  const [latest, setLatest] = useState([]);
-  const ref = useRef();
-
-  const refresh = () => api.unreadCount().then((r) => setCount(r.count)).catch(() => {});
+// Shared unread counts: one poll for the bell and the Tickets sidebar badge.
+function useNotificationCounts(user, enabled) {
+  const scope = JSON.stringify([
+    user?._id, user?.role, user?.ticketHandler,
+    user?.departmentIds || [], user?.effectivePermissions || user?.permissions || [],
+  ]);
+  const [result, setResult] = useState(null);
   useEffect(() => {
+    setResult(null);
+    if (!enabled) return;
+    let active = true;
+    let sequence = 0;
+    const refresh = async () => {
+      const request = ++sequence;
+      try {
+        const data = await loadNotificationBadgeCounts(api);
+        if (active && request === sequence) {
+          setResult({ scope, ...data });
+        }
+      } catch { /* keep the last successful count */ }
+    };
     refresh();
-    const t = setInterval(refresh, 15000);
+    const timer = setInterval(refresh, 10000);
+    const onVisible=()=>{if(document.visibilityState==='visible')refresh();};
+    document.addEventListener('visibilitychange',onVisible);
     window.addEventListener('notifications:changed', refresh);
     window.addEventListener('data:changed', refresh);
     window.addEventListener('focus', refresh);
     return () => {
-      clearInterval(t);
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange',onVisible);
       window.removeEventListener('notifications:changed', refresh);
       window.removeEventListener('data:changed', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, []);
+  }, [scope, enabled]);
+  return enabled && result?.scope === scope ? result : { count: 0, ticketCount: 0 };
+}
+
+// Bell displays the shared unread count; successful mutations refresh both badges.
+function NotificationBell({ count }) {
+  const navigate = useNavigate();
+
+  const [open, setOpen] = useState(false);
+  const [latest, setLatest] = useState([]);
+  const ref = useRef();
+
   useEffect(() => {
     if (!open) return;
     const refreshLatest = () => api.notifications({ limit: 8, hideCleared: 1 }).then(setLatest).catch(() => {});
@@ -81,13 +107,11 @@ function NotificationBell() {
 
   const readAll = async () => {
     await api.markAllRead();
-    setCount(0);
     setLatest((l) => l.map((n) => ({ ...n, read: true })));
   };
   // Clear all: empties MY bell (others still see them; full history stays on the Notifications page)
   const clearAll = async () => {
     await api.clearNotifications();
-    setCount(0);
     setLatest([]);
   };
 
@@ -109,7 +133,7 @@ function NotificationBell() {
         <Icon name="bell" size={20} />
         {count > 0 && (
           <span className="absolute top-0.5 right-0.5 grid place-items-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger text-white text-[11px] font-bold">
-            {count > 99 ? '99+' : count}
+            {badgeText(count)}
           </span>
         )}
       </button>
@@ -128,7 +152,7 @@ function NotificationBell() {
                 <Link
                   key={n._id}
                   to={notificationLink(n) || '/notifications'}
-                  onClick={() => { setOpen(false); if (!n.read) { api.markRead(n._id).catch(() => {}); setCount((c) => Math.max(0, c - 1)); setLatest((l) => l.map((x) => (x._id === n._id ? { ...x, read: true } : x))); } }}
+                  onClick={() => { setOpen(false); if (!n.read) { api.markRead(n._id).then(() => setLatest((l) => l.map((x) => (x._id === n._id ? { ...x, read: true } : x)))).catch(() => {}); } }}
                   className={`flex flex-col gap-0.5 px-4 py-2.5 border-b border-line text-[13px] leading-snug !text-ink hover:no-underline hover:bg-paper ${n.read ? '' : 'bg-brand-soft'}`}
                 >
                   <span className="[overflow-wrap:anywhere]">{n.message}</span>
@@ -186,7 +210,9 @@ function UserMenu() {
 export default function Layout() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
-  const { can, logout, isAdmin, scoped } = useAuth();
+  const { user, can, logout, isAdmin, scoped } = useAuth();
+  const notificationsEnabled = can('notifications');
+  const { count, ticketCount } = useNotificationCounts(user, notificationsEnabled);
   const { pathname } = useLocation();
   // Badge on "Repairs": items still Damaged or In repair.
   // Refreshed on page change, right after anything is saved, and every minute (other users' changes).
@@ -230,6 +256,13 @@ export default function Layout() {
             >
               <Icon name={n.icon} size={19} />
               {n.label}
+              {n.to === '/tickets' && ticketCount > 0 && (
+                <span
+                  className="ml-auto shrink-0 inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full !bg-danger !text-white text-[11.5px] font-bold leading-none"
+                  title={`${ticketCount} unread ticket notifications`}
+                  aria-label={`${ticketCount} unread ticket notifications`}
+                >{badgeText(ticketCount)}</span>
+              )}
               {n.badge && badges[n.badge] > 0 && (
                 <span className="ml-auto min-w-[22px] px-1.5 rounded-full bg-warn text-white text-[11.5px] font-semibold text-center leading-5">{badges[n.badge]}</span>
               )}
@@ -255,7 +288,7 @@ export default function Layout() {
             <Icon name="menu" />
           </button>
           {!scoped && <GlobalSearch />}
-          {can('notifications') && <NotificationBell />}
+          {notificationsEnabled && <NotificationBell count={count} />}
           <UserMenu />
         </header>
         <main className="w-full px-7 pt-7 pb-12 space-y-5 max-md:px-4 max-md:pt-5">
