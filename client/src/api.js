@@ -44,6 +44,7 @@ export const api = {
   ticketOptions: () => request('/tickets/options'),
   tickets: params => request('/tickets',{params}),
   ticket: id => request('/tickets/'+id),
+  markTicketRead: (id,readThrough) => request('/tickets/'+id+'/read',{method:'POST',body:{readThrough}}),
   createTicket: body => request('/tickets',{method:'POST',body}),
   updateTicketStatus: (id,body) => request('/tickets/'+id+'/status',{method:'PATCH',body}),
   commentTicket: (id,body) => request('/tickets/'+id+'/comments',{method:'POST',body}),

@@ -1,10 +1,12 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 import {useSearchParams,Link} from 'react-router-dom';
 import {api,fmtDate} from '../api.js';
 import {useAuth} from '../auth.jsx';
 import {Field,Modal,Empty,useAsync,useToast} from '../components/ui.jsx';
 import SearchSelect from '../components/SearchSelect.jsx';
 import {tw} from '../components/tw.js';
+import {useTicketList} from '../components/useTicketList.js';
+import {badgeText} from '../components/notificationBadgeCounts.mjs';
 const TYPES=['New inventory','Replacement','Repair','Additional quantity','Other'];
 const PRIORITIES=['Low','Normal','High','Urgent'];
 const STATUS=['Open','Approved','In Progress','Resolved','Rejected'];
@@ -64,9 +66,20 @@ function Raise({initialDept,onClose,onSaved}){
 }
 function Details({id,onClose,onChanged}){
   const {ticketHandler,scoped,can}=useAuth();const {data:t,loading,error,reload}=useAsync(()=>api.ticket(id),[id]);const [note,setNote]=useState(''),[next,setNext]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+  const readVersion=useRef('');
+  // A successful detail response is displayed before acknowledging its notifications.
+  // A newly received update has a different cutoff and is only read after a reload/view.
+  useEffect(()=>{
+    if(loading||error||!t||String(t._id)!==String(id)||!t.notificationReadThrough||!can('ticketsNotifications'))return;
+    if(readVersion.current===t.notificationReadThrough)return;
+    readVersion.current=t.notificationReadThrough;
+    api.markTicketRead(id,t.notificationReadThrough).catch(e=>{
+      readVersion.current='';setErr('Could not mark ticket notifications as read: '+e.message);
+    });
+  },[id,t,loading,error,can]);
   const save=async(status)=>{setBusy(true);setErr('');try{status?await api.updateTicketStatus(id,{status,note}):await api.commentTicket(id,{note});setNote('');setNext('');reload();onChanged()}catch(e){setErr(e.message)}finally{setBusy(false)}};
   return <Modal title={t?.code||'Ticket details'} width={760} onClose={onClose}>{loading?<Empty>Loading…</Empty>:error?<p className="text-danger">{error.message}</p>:t&&<div className="space-y-4">
-    <div className="flex justify-between items-start gap-2"><div><h2>{t.itemName} × {t.quantity}</h2><p className="text-muted">{t.type} · {t.departmentName}</p></div>{badge(t.status)}</div>
+    <div className="flex justify-between items-start gap-2"><div><h2>{t.itemName} × {t.quantity}</h2><p className="text-muted">{t.type} · {t.departmentName}</p></div><div className="flex items-center gap-2 flex-wrap justify-end">{badge(t.status)}<button type="button" className={tw.btnSm} disabled={busy} onClick={reload}>Refresh updates</button></div></div>
     <div className="grid sm:grid-cols-3 gap-3 rounded-xl border border-line p-4">{[['Requested by',t.requesterName],['Assigned to',t.employeeName],['Priority',t.priority],['Category',t.category||'—'],['Raised',fmtDate(t.createdAt)],['Serial number',t.assignedItems?.length>1?'Multiple':t.serialNumber||'—']].map(([k,v])=><div key={k}><small className="text-muted">{k}</small><div className="font-medium">{v}</div></div>)}</div>
     {!!t.assignedItems?.length&&<section className="rounded-xl border border-line p-4"><h3 className="text-sm font-semibold mb-3">Requested assigned items</h3><div className={tw.tableWrap}><table className={tw.table}><thead><tr><th>Item</th><th>Serial number</th><th>Quantity</th></tr></thead><tbody>{t.assignedItems.map(r=><tr key={r.assignmentKind+':'+r.assignment}><td>{r.itemName}</td><td>{r.serialNumber||'N/A'}</td><td>{r.quantity}</td></tr>)}</tbody></table></div></section>}
     <p className="whitespace-pre-wrap break-words">{t.description}</p>
@@ -80,17 +93,24 @@ function Details({id,onClose,onChanged}){
   </div>}</Modal>;
 }
 export default function Tickets(){
-  const {can}=useAuth();
+  const {can,user}=useAuth();
   const [params,setParams]=useSearchParams();const [status,setStatus]=useState(''),[search,setSearch]=useState(''),[priority,setPriority]=useState(''),[type,setType]=useState(''),[page,setPage]=useState(1);
   const [department,setDepartment]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState('');
   const {data:catalog}=useAsync(api.ticketOptions);
-  const {data,loading,error,reload}=useAsync(()=>api.tickets({status,search,priority,type,department,from,to,page,limit:25}),[status,search,priority,type,department,from,to,page]);
+  const {data,loading,error,reload}=useTicketList({status,search,priority,type,department,from,to,page,limit:25},[user?._id,user?.role,user?.departmentIds,user?.effectivePermissions]);
+  useEffect(()=>{if(data?.totalPages&&page>data.totalPages)setPage(data.totalPages);},[data?.totalPages,page]);
   const setFilter=(fn,v)=>{fn(v);setPage(1)};
   const close=()=>setParams({}, {replace:true});
   return <><div className={tw.pageHead}><div><h1>Tickets</h1><p className="text-muted">Inventory requests, replacements and repairs</p></div>{can('ticketsRaise')&&<button className={tw.btnPrimary} onClick={()=>setParams({raise:'1'})}>+ Raise Ticket</button>}</div>
-    <section className={tw.card}><div className="flex flex-wrap gap-2 p-4 border-b border-line">{['',...STATUS].map(s=><button key={s} onClick={()=>setFilter(setStatus,s)} className={s===status?tw.btnPrimary:tw.btn}>{s||'All Tickets'}</button>)}</div>
+    <section className={tw.card}><div className="flex flex-wrap gap-2 p-4 border-b border-line">{['',...STATUS].map(s=>{
+        const key=s||'all',count=data?.statusCounts?.[key],unread=data?.statusUnread?.[key]||0;
+        return <button key={s} aria-pressed={s===status} onClick={()=>setFilter(setStatus,s)} className={s===status?tw.btnPrimary:tw.btn}>
+          {s||'All Tickets'} <span className={'rounded-md px-1.5 py-0.5 text-xs '+(s===status?'bg-white/20 text-white':'bg-paper text-muted')} aria-label={count===undefined?'Ticket count loading':count+' tickets'}>{count??'—'}</span>
+          {unread>0&&<span className="rounded-full bg-danger !text-white px-1.5 min-w-[20px] text-center leading-5 text-xs font-bold" title={unread+' unread ticket notifications'} aria-label={unread+' unread ticket notifications'}>{badgeText(unread)}</span>}
+        </button>;
+      })}</div>
       <div className="grid md:grid-cols-3 gap-3 p-4"><Field label="Search tickets"><input value={search} onChange={e=>setFilter(setSearch,e.target.value)} placeholder="Ticket, item, department…"/></Field><Field label="Priority"><SearchSelect value={priority} onChange={v=>setFilter(setPriority,v)} options={[{value:'',label:'All priorities'},...options(PRIORITIES)]}/></Field><Field label="Request type"><SearchSelect value={type} onChange={v=>setFilter(setType,v)} options={[{value:'',label:'All types'},...options(TYPES)]}/></Field><Field label="Department"><SearchSelect value={department} onChange={v=>setFilter(setDepartment,v)} options={[{value:'',label:'All departments'},...(catalog?.departments||[]).map(d=>({value:d._id,label:d.name}))]}/></Field><Field label="From date"><input type="date" value={from} onChange={e=>setFilter(setFrom,e.target.value)}/></Field><Field label="To date"><input type="date" min={from||undefined} value={to} onChange={e=>setFilter(setTo,e.target.value)}/></Field></div>
-      {loading?<Empty>Loading tickets…</Empty>:error?<p className="p-4 text-danger">{error.message}</p>:!data?.data?.length?<Empty>No tickets found.</Empty>:<div className={tw.tableWrap}><table className={tw.table}><thead><tr>{['Ticket','Department','Request','Quantity','Priority','Status','Raised','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{data.data.map(t=><tr key={t._id}><td><strong>{t.code}</strong><small className="block text-muted">{t.requesterName}</small></td><td>{t.departmentName}</td><td><strong>{t.itemName}</strong><small className="block text-muted">{t.type}</small></td><td>{t.quantity}</td><td>{badge(t.priority)}</td><td>{badge(t.status)}</td><td>{fmtDate(t.createdAt)}</td><td><button className={tw.btnSm} onClick={()=>setParams({open:t._id})}>View</button></td></tr>)}</tbody></table></div>}
+      {loading?<Empty>Loading tickets…</Empty>:error?<p className="p-4 text-danger">{error.message}</p>:!data?.data?.length?<Empty>No tickets found.</Empty>:<div className={tw.tableWrap}><table className={tw.table}><thead><tr>{['Ticket','Department','Request','Quantity','Priority','Status','Raised','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{data.data.map(t=><tr key={t._id}><td><strong>{t.code}</strong>{t.unreadCount>0&&<span className="ml-2 inline-block rounded-full bg-danger !text-white px-1.5 text-xs font-semibold" title={t.unreadCount+' unread notifications'}>{badgeText(t.unreadCount)}</span>}<small className="block text-muted">{t.requesterName}</small></td><td>{t.departmentName}</td><td><strong>{t.itemName}</strong><small className="block text-muted">{t.type}</small></td><td>{t.quantity}</td><td>{badge(t.priority)}</td><td>{badge(t.status)}</td><td>{fmtDate(t.createdAt)}</td><td><button className={tw.btnSm} onClick={()=>setParams({open:t._id})}>View</button></td></tr>)}</tbody></table></div>}
       <div className="p-4 flex justify-end gap-2 items-center"><span className="text-muted text-sm">{data?.total||0} tickets · Page {page} of {data?.totalPages||1}</span><button className={tw.btnSm} disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><button className={tw.btnSm} disabled={page>=(data?.totalPages||1)} onClick={()=>setPage(p=>p+1)}>Next</button></div></section>
       {can('ticketsRaise')&&params.get('raise')==='1'&&<Raise initialDept={params.get('department')} onClose={close} onSaved={()=>{close();setPage(1);reload()}}/>}
       {params.get('open')&&<Details key={params.get('open')} id={params.get('open')} onClose={close} onChanged={reload}/>}

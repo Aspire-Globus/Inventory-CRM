@@ -3,6 +3,8 @@ import {Router} from 'express';
 import mongoose from 'mongoose';
 import crypto from 'node:crypto';
 import Ticket,{REQUEST_TYPES,PRIORITIES} from '../models/Ticket.js';
+import Notification from '../models/Notification.js';
+import { unreadTicketAlerts, ticketReadFilter, summarizeTicketTabs } from '../services/ticketReadState.js';
 import Category from '../models/Category.js';
 import Item from '../models/Item.js';
 import {departmentPhoto} from '../middleware/departmentUpload.js';
@@ -27,8 +29,8 @@ router.get('/options',asyncHandler(async(req,res)=>{
   res.json({departments,categories,items});
 }));
 router.get('/',asyncHandler(async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
   const f={...ticketScope(req.user)};
-  if(TICKET_STATUSES.includes(req.query.status))f.status=req.query.status;
   if(PRIORITIES.includes(req.query.priority))f.priority=req.query.priority;
   if(REQUEST_TYPES.includes(req.query.type))f.type=req.query.type;
   if(req.query.department&&mongoose.isValidObjectId(req.query.department))f.$and=[{department:req.query.department}];
@@ -41,8 +43,20 @@ router.get('/',asyncHandler(async(req,res)=>{
   }
   if(req.query.search){const q=new RegExp(escapeRegex(String(req.query.search).slice(0,100)),'i');f.$or=[{code:q},{itemName:q},{departmentName:q},{requesterName:q},{employeeName:q},{'assignedItems.itemName':q},{'assignedItems.serialNumber':q}]}
   const p=pageParams({...req.query,page:req.query.page||1});
-  const [rows,total]=await Promise.all([Ticket.find(f).select('-history').sort({createdAt:-1}).skip(p.skip).limit(p.limit).lean(),Ticket.countDocuments(f)]);
-  res.json(paged(rows,total,p));
+  // Tab counts respect all filters except the selected status, and all existing authorization.
+  const selected=TICKET_STATUSES.includes(req.query.status)?{...f,status:req.query.status}:f;
+  const [rows,totals,unreadGroups]=await Promise.all([
+    Ticket.find(selected).select('-history').sort({createdAt:-1}).skip(p.skip).limit(p.limit).lean(),
+    Promise.all(TICKET_STATUSES.map(status=>Ticket.countDocuments({...f,status}))),
+    canTicket(req.user,'ticketsNotifications')?Notification.aggregate([
+      {$match:unreadTicketAlerts(req.user)},{$group:{_id:'$entityId',count:{$sum:1}}},{$match:{_id:{$ne:null}}},
+    ]):[],
+  ]);
+  // Only match notifications to tickets within current authorization and filters.
+  const visibleUnread=unreadGroups.length?await Ticket.find({$and:[f,{_id:{$in:unreadGroups.map(r=>r._id)}}]}).select('_id status').lean():[];
+  const {counts,unread,unreadByTicket}=summarizeTicketTabs(totals,unreadGroups,visibleUnread);
+  const total=TICKET_STATUSES.includes(req.query.status)?counts[req.query.status]:counts.all;
+  res.json({...paged(rows.map(r=>({...r,unreadCount:unreadByTicket[String(r._id)]||0})),total,p),statusCounts:counts,statusUnread:unread});
 }));
 router.post('/',requireTicketPerm('ticketsRaise'),departmentPhoto,asyncHandler(async(req,res)=>{
   const b=req.body, type=b.type, priority=b.priority;
@@ -59,7 +73,22 @@ router.post('/',requireTicketPerm('ticketsRaise'),departmentPhoto,asyncHandler(a
   await alert(req,t,'ticket_created',t.code+' — '+department.name+' requested '+itemName);
   res.status(201).json({_id:t._id,code:t.code,status:t.status});
 }));
-router.get('/:id',asyncHandler(async(req,res)=>res.json(await scopedTicket(req))));
+router.get('/:id',asyncHandler(async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const readThrough=new Date();
+  const ticket=await scopedTicket(req);
+  res.json({...ticket.toObject(),notificationReadThrough:readThrough.toISOString()});
+}));
+// Mark only notifications for this viewed ticket and this account. The cutoff
+// comes from the detail response so a newer update arriving later stays unread.
+router.post('/:id/read',asyncHandler(async(req,res)=>{
+  const ticket=await scopedTicket(req);
+  const value=req.body?.readThrough;
+  if(typeof value!=='string'||!Number.isFinite(Date.parse(value)))throw new HttpError(400,'Invalid ticket view timestamp');
+  const through=new Date(Math.min(Date.parse(value),Date.now()));
+  if(canTicket(req.user,'ticketsNotifications'))await Notification.updateMany(ticketReadFilter(req.user,ticket._id,through),{$addToSet:{readBy:req.user._id}});
+  res.json({ok:true});
+}));
 router.get('/:id/attachment',asyncHandler(async(req,res)=>{
   const t=await scopedTicket(req,{attachment:true});if(!t.attachment)throw new HttpError(404,'No attachment');
   res.set({'Content-Type':t.attachmentType,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'attachment; filename="ticket-photo.'+({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[t.attachmentType]||'bin')+'"'});
