@@ -32,7 +32,7 @@ function matches(row,filter){
 }
 test('admin tabs are mutually exclusive and retain unclassified legacy and admin records',()=>{
  const filters=sourceFilters(users);
- const expected={staff:['s1','s2','s3'],manager:['m1','m2','m3'],other:['o1','o2','o3']};
+ const expected={staff:['s1','s2','s3'],manager:['m1','m2','m3','o1','o2','o3']};
  for(const s of TICKET_SOURCES){
    assert.deepEqual(tickets.filter(t=>matches(t,filters[s])).map(t=>t._id),expected[s]);
  }
@@ -45,13 +45,14 @@ test('the saved role wins after the requester account changes role',()=>{
  assert.equal(ticketSource({requesterRole:'Staff',requestKind:'department'},'Manager'),'staff');
  assert.equal(ticketSource({requesterRole:'Manager'},'Staff'),'manager');
  assert.equal(ticketSource({requestKind:'stock'},'Admin'),'staff');
- assert.equal(ticketSource({},undefined),'other');
+ assert.equal(ticketSource({},undefined),'manager');
 });
 test('only administrators get a role-separated inbox; no admin creation',()=>{
  const admin={role:'Admin'};
  assert.equal(adminTicketSource(admin,undefined),'staff');
  assert.equal(adminTicketSource(admin,'manager'),'manager');
  assert.equal(adminTicketSource(admin,'all'),'staff');
+ assert.equal(adminTicketSource(admin,'other'),'manager');
  assert.equal(adminTicketSource({role:'Staff'},'manager'),null);
  assert.equal(adminTicketSource({role:'Manager'},'staff'),null);
  assert.equal(canTicket(admin,'ticketsRaise'),false);
@@ -62,5 +63,5 @@ test('only administrators get a role-separated inbox; no admin creation',()=>{
 });
 test('source unread counts match ticket groups, ignoring unrelated or missing tickets',()=>{
  const counts=summarizeSourceUnread([{_id:'s1',count:3},{_id:'m1',count:2},{_id:'m2',count:1},{_id:'o2',count:4},{_id:'nonexistent',count:9}],tickets,users);
- assert.deepEqual(counts,{staff:3,manager:3,other:4});
+ assert.deepEqual(counts,{staff:3,manager:7});
 });

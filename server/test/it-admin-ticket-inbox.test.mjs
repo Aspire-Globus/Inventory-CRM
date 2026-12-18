@@ -57,11 +57,18 @@ test('Staff without IT handler permission is restricted to My Tickets regardless
  assert.deepEqual(ticketInboxKeys(manager),[]);
  assert.equal(ticketInboxSource(manager,'mine'),null);
 });
-test('admin keeps the existing three requester-role groups with same permission scope',()=>{
- assert.deepEqual(ticketInboxKeys(admin),['staff','manager','other']);
+test('admin has two groups with same permission scope and no lost legacy tickets',()=>{
+ assert.deepEqual(ticketInboxKeys(admin),['staff','manager']);
  assert.equal(ticketInboxSource(admin,'mine'),'staff');
+ assert.equal(ticketInboxSource(admin,'other'),'manager');
  const filters=ticketInboxFilters(admin,users);
  assert.deepEqual(tickets.filter(t=>matches(t,filters.staff)).map(t=>t._id),['mine1','mine2','other3','private']);
+ assert.deepEqual(tickets.filter(t=>matches(t,filters.manager)).map(t=>t._id),['mine3','manager1','manager2','other1','other2']);
+ for(const t of tickets){
+   const role=users.find(u=>u._id===t.createdBy)?.role;
+   assert.deepEqual(Object.keys(filters).filter(k=>matches(t,filters[k])),[ticketInboxSourceForTicket(admin,t,role)]);
+ }
+ assert.deepEqual(summarizeInboxUnread(admin,tickets.map(t=>({_id:t._id,count:1})),tickets,users),{staff:4,manager:5});
 });
 test('source unread counts use only authorized tickets and preserve incoming and personal totals',()=>{
  const groups=tickets.map((t,i)=>({_id:t._id,count:i+1}));

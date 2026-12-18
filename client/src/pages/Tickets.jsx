@@ -118,8 +118,8 @@ export default function Tickets(){
   const [params,setParams]=useSearchParams();
   const hasInbox=isAdmin||staff;
   const staffHandler=staff&&can('ticketsManage');
-  const inboxKeys=isAdmin?['staff','manager','other']:staffHandler?['mine','manager']:staff?['mine']:[];
-  const requestedSource=staff&&params.get('source')==='other'?'manager':params.get('source');
+  const inboxKeys=isAdmin?['staff','manager']:staffHandler?['mine','manager']:staff?['mine']:[];
+  const requestedSource=hasInbox&&params.get('source')==='other'?'manager':params.get('source');
   const source=inboxKeys.includes(requestedSource)?requestedSource:inboxKeys[0];
   const myTickets=staff&&source==='mine';
   const [status,setStatus]=useState(()=>isAdmin&&!params.get('open')?'Open':''),[search,setSearch]=useState(''),[priority,setPriority]=useState(''),[type,setType]=useState(''),[page,setPage]=useState(1);
@@ -136,10 +136,10 @@ export default function Tickets(){
     setParams({source:s,open:params.get('open')},{replace:true});
   };
   useEffect(()=>{if(isAdmin&&params.get('raise')==='1')setParams({source},{replace:true})},[isAdmin,params,source,setParams]);
-  useEffect(()=>{if(staff&&params.get('source')==='other'){const next=new URLSearchParams(params);next.set('source',source);setParams(next,{replace:true})}},[staff,params,source,setParams]);
+  useEffect(()=>{if(hasInbox&&params.get('source')==='other'){const next=new URLSearchParams(params);next.set('source',source);setParams(next,{replace:true})}},[hasInbox,params,source,setParams]);
   return <><div className={tw.pageHead}><div><h1>Tickets</h1><p className="text-muted">{isAdmin?'Review and respond to incoming requests':staff?source==='mine'?'Track your requests and replies from administrators':'Review and respond to incoming department requests':'Inventory requests, replacements and repairs'}</p></div>{!isAdmin&&can('ticketsRaise')&&<button className={tw.btnPrimary} onClick={()=>setParams(staff?{source,raise:'1'}:{raise:'1'})}>+ Raise Ticket</button>}</div>
     {hasInbox&&<div className="flex flex-wrap gap-2" role="group" aria-label="Ticket inbox">
-      {[[isAdmin?'staff':'mine',isAdmin?'IT Admin Tickets':'My Tickets'],...(isAdmin||staffHandler?[['manager','Manager Tickets']]:[]),...(isAdmin&&(source==='other'||data?.sourceCounts?.other)?[['other','Other / legacy tickets']]:[])].map(([key,label])=><button key={key} type="button" aria-pressed={source===key} onClick={()=>chooseSource(key)} className={(source===key?tw.btnPrimary:tw.btn)+' !h-12 !px-5'}>
+      {[[isAdmin?'staff':'mine',isAdmin?'IT Admin Tickets':'My Tickets'],...(isAdmin||staffHandler?[['manager','Manager Tickets']]:[])].map(([key,label])=><button key={key} type="button" aria-pressed={source===key} onClick={()=>chooseSource(key)} className={(source===key?tw.btnPrimary:tw.btn)+' !h-12 !px-5'}>
         <span>{label}</span><span className={'rounded-md px-1.5 py-0.5 text-xs '+(source===key?'bg-white/20':'bg-paper text-muted')}>{data?.sourceCounts?.[key]??'—'}</span>
         {!!data?.sourceUnread?.[key]&&<span className="rounded-full bg-danger !text-white px-1.5 min-w-[20px] text-center leading-5 text-xs font-bold" aria-label={data.sourceUnread[key]+' unread notifications'}>{badgeText(data.sourceUnread[key])}</span>}
       </button>)}
