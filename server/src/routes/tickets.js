@@ -40,7 +40,7 @@ router.get('/',asyncHandler(async(req,res)=>{
   const sourceKeys=ticketInboxKeys(req.user);
   // Admin and IT Admin inbox tabs use server-side filters. Keep authorization
   // separate from search, department, and status filters.
-  const legacyUsers=source?await User.find({role:{$in:['Staff','Manager','Department User']}}).select('_id role').lean():[];
+  const legacyUsers=req.user.role==='Admin'?await User.find({role:{$in:['Staff','Manager','Department User']}}).select('_id role').lean():[];
   const groups=source?ticketInboxFilters(req.user,legacyUsers):null;
   if(source)f.$and=[groups[source]];
   if(PRIORITIES.includes(req.query.priority))f.priority=req.query.priority;
@@ -109,7 +109,7 @@ router.get('/:id',asyncHandler(async(req,res)=>{
   const ticket=await scopedTicket(req);
   let source;
   if(ticketInboxKeys(req.user).length){
-    const role=ticket.requesterRole|| (ticket.requestKind==='stock'?'Staff':(await User.findById(ticket.createdBy).select('role').lean())?.role);
+    const role=req.user.role==='Admin'?(ticket.requesterRole|| (ticket.requestKind==='stock'?'Staff':(await User.findById(ticket.createdBy).select('role').lean())?.role)):undefined;
     source=ticketInboxSourceForTicket(req.user,ticket,role);
   }
   res.json({...ticket.toObject(),source,notificationReadThrough:readThrough.toISOString()});

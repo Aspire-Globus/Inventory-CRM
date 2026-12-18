@@ -34,11 +34,11 @@ function matches(row,filter){
    return actual===v;
  });
 }
-test('IT handler receives distinct own, manager and legacy lists and cannot see another staff stock request',()=>{
+test('IT handler receives own and full previous incoming queue without another staff stock request',()=>{
  const filters=ticketInboxFilters(user,users);
- assert.deepEqual(ticketInboxKeys(user),['mine','manager','other']);
- assert.deepEqual(Object.keys(filters),['mine','manager','other']);
- const expected={mine:['mine1','mine2','mine3'],manager:['manager1','manager2'],other:['other1','other2','other3']};
+ assert.deepEqual(ticketInboxKeys(user),['mine','manager']);
+ assert.deepEqual(Object.keys(filters),['mine','manager']);
+ const expected={mine:['mine1','mine2','mine3'],manager:['manager1','manager2','other1','other2','other3']};
  for(const key of Object.keys(expected))assert.deepEqual(tickets.filter(t=>matches(t,filters[key])).map(t=>t._id),expected[key]);
  for(const t of tickets.filter(t=>matches(t,ticketScope(user)))){
    const role=users.find(u=>u._id===t.createdBy)?.role;
@@ -49,6 +49,8 @@ test('Staff without IT handler permission is restricted to My Tickets regardless
  assert.deepEqual(ticketInboxKeys(normal),['mine']);
  assert.equal(ticketInboxSource(normal,'manager'),'mine');
  assert.equal(ticketInboxSource(user,'invalid'),'mine');
+ assert.equal(ticketInboxSource(user,'other'),'manager');
+ assert.equal(ticketInboxSource(normal,'other'),'mine');
  const filters=ticketInboxFilters(normal,users);
  assert.deepEqual(Object.keys(filters),['mine']);
  assert.deepEqual(tickets.filter(t=>matches(t,filters.mine)).map(t=>t._id),['mine1','mine2','mine3']);
@@ -64,7 +66,7 @@ test('admin keeps the existing three requester-role groups with same permission 
 test('source unread counts use only authorized tickets and preserve incoming and personal totals',()=>{
  const groups=tickets.map((t,i)=>({_id:t._id,count:i+1}));
  const visible=tickets.filter(t=>matches(t,ticketScope(user)));
- assert.deepEqual(summarizeInboxUnread(user,groups,visible,users),{mine:6,manager:9,other:21});
+ assert.deepEqual(summarizeInboxUnread(user,groups,visible,users),{mine:6,manager:30});
  assert.deepEqual(summarizeInboxUnread(normal,groups,tickets.filter(t=>matches(t,ticketScope(normal))),users),{mine:6});
 });
 test('Staff cannot approve their own requests, including legacy ones; incoming handler and administrator actions remain available',()=>{

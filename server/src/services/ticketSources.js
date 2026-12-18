@@ -31,29 +31,28 @@ export function summarizeSourceUnread(groups,tickets,users){
 // existing IT-handler permission and are always intersected with ticketScope.
 export function ticketInboxKeys(user){
   if(user?.role==='Admin')return TICKET_SOURCES;
-  if(user?.role==='Staff')return isTicketHandler(user)?['mine','manager','other']:['mine'];
+  if(user?.role==='Staff')return isTicketHandler(user)?['mine','manager']:['mine'];
   return [];
 }
 export function ticketInboxSource(user,source){
   const keys=ticketInboxKeys(user);
+  if(user?.role==='Staff'&&source==='other'&&keys.includes('manager'))return 'manager';
   return keys.includes(source)?source:keys[0]||null;
 }
 export function ticketInboxFilters(user,users){
   const keys=ticketInboxKeys(user),roleFilters=sourceFilters(users);
   const predicates=user?.role==='Staff'?{
     mine:{createdBy:user._id},
-    manager:{$and:[{createdBy:{$ne:user._id}},roleFilters.manager]},
-    other:{$and:[{createdBy:{$ne:user._id}},{$nor:[roleFilters.manager]}]},
+    // Restore the handler's previous incoming department queue, including
+    // historical requests with no saved requester role. Scope still excludes
+    // other Staff stock requests.
+    manager:{createdBy:{$ne:user._id}},
   }:roleFilters;
   return Object.fromEntries(keys.map(key=>[key,{$and:[ticketScope(user),predicates[key]]}]));
 }
 export function ticketInboxSourceForTicket(user,ticket,legacyRole){
-  const source=ticketSource(ticket,legacyRole);
-  if(user?.role==='Staff'){
-    if(String(ticket.createdBy)===String(user._id))return 'mine';
-    return source==='manager'?'manager':'other';
-  }
-  return source;
+  if(user?.role==='Staff')return String(ticket.createdBy)===String(user._id)?'mine':'manager';
+  return ticketSource(ticket,legacyRole);
 }
 export function summarizeInboxUnread(user,groups,tickets,users){
   const counts=Object.fromEntries(ticketInboxKeys(user).map(key=>[key,0]));
