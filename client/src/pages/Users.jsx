@@ -8,6 +8,7 @@ import { initials } from './Employees.jsx';
 import { Pagination, usePagination } from '../components/table.jsx';
 import { TableSkeleton } from '../components/Skeleton.jsx';
 import {accountRoleLabel} from '../components/roleLabels.mjs';
+import {userDepartmentOptions} from '../components/userDepartmentOptions.mjs';
 import { tw } from '../components/tw.js';
 
 // Permission labels (kept in sync with the server's PERMISSIONS list)
@@ -24,16 +25,15 @@ export const PERMISSION_LABELS = {
 const ALL = Object.keys(PERMISSION_LABELS);
 const DEFAULT_STAFF = ['inventory', 'departments', 'employees', 'assignments', 'delete'];
 
-function UserForm({ initial, onSaved, onCancel }) {
+function UserForm({ initial, onSaved, onCancel, departmentCatalog }) {
   const toast = useToast();
   const { isAdmin } = useAuth();
   const editing = Boolean(initial);
-  const {data:departments=[]}=useAsync(api.myDepartments);
   const [form, setForm] = useState({
     name: initial?.name || '',
     email: initial?.email || '',
     role: initial?.role || 'Staff',
-    departmentIds: initial?.departmentIds || [],
+    departmentIds: (initial?.departmentIds || []).map(String),
     raiseTickets: Boolean(initial?.effectiveTicketPermissions?.includes('ticketsRaise')),
     status: initial?.status || 'Active',
     designation: initial?.designation || '',
@@ -42,6 +42,8 @@ function UserForm({ initial, onSaved, onCancel }) {
     permissions: initial ? (initial.permissions||[]).filter(p=>ALL.includes(p)) : DEFAULT_STAFF,
   });
   const scoped=['Manager','Department User'].includes(form.role);
+  const departmentAccess=userDepartmentOptions(departmentCatalog.data,form.departmentIds,departmentCatalog.loading,departmentCatalog.error);
+  const departmentBlocked=scoped&&(departmentAccess.state!=='ready'||departmentAccess.missing);
   const togglePerm = (p) =>
     setForm((f) => ({ ...f, permissions: f.permissions.includes(p) ? f.permissions.filter((x) => x !== p) : [...f.permissions, p] }));
   const preset = (kind)=>setForm(f=>({...f,
@@ -57,6 +59,7 @@ function UserForm({ initial, onSaved, onCancel }) {
     try {
       const body = { ...form };
       if(!isAdmin){delete body.departmentIds;delete body.raiseTickets;}
+      if(departmentBlocked)throw new Error('Resolve department access before saving');
       if(scoped && !form.departmentIds.length)throw new Error('Select at least one department');
       if (editing && !body.password) delete body.password;
       editing ? await api.updateUser(initial._id, body) : await api.createUser(body);
@@ -108,8 +111,11 @@ function UserForm({ initial, onSaved, onCancel }) {
         <input type="text" minLength={6} value={form.password} onChange={set('password')} required={!editing} autoComplete="new-password" />
       </Field>
       {scoped && <div className="rounded-lg border border-line p-3 space-y-2">
-        <Field label="Department access" required><SearchSelect value="" placeholder="Search and add department…" options={(departments||[]).filter(d=>!form.departmentIds.includes(d._id)).map(d=>({value:d._id,label:d.name}))} onChange={id=>id&&setForm(f=>({...f,departmentIds:[...f.departmentIds,id]}))}/></Field>
-        <div className="flex flex-wrap gap-2">{form.departmentIds.map(id=><button key={id} type="button" className={tw.btnSm} onClick={()=>setForm(f=>({...f,departmentIds:f.departmentIds.filter(x=>x!==id)}))}>{(departments||[]).find(d=>d._id===id)?.name||id} ×</button>)}</div>
+        <Field label="Department access" required><SearchSelect value="" placeholder={departmentAccess.state==='loading'?'Loading departments…':'Search and add department…'} disabled={departmentAccess.state!=='ready'} options={departmentAccess.options} onChange={id=>id&&setForm(f=>({...f,departmentIds:[...new Set([...f.departmentIds,id])]}))}/></Field>
+        {departmentAccess.state==='loading'?<div role="status" className="text-xs text-muted">Loading selected departments…</div>:departmentAccess.state==='error'?<div role="alert" className="flex items-center gap-2 text-xs text-danger">Could not load departments. <button type="button" className={tw.linkBtn} onClick={departmentCatalog.reload}>Retry</button></div>:<>
+          <div className="flex flex-wrap gap-2">{departmentAccess.selected.map(d=><button key={d.id} type="button" className={tw.btnSm} aria-label={'Remove '+d.label} onClick={()=>setForm(f=>({...f,departmentIds:f.departmentIds.filter(x=>x!==d.id)}))}>{d.label} ×</button>)}</div>
+          {departmentAccess.missing&&<p role="alert" className="text-xs text-danger">Remove unavailable departments before saving.</p>}
+        </>}
         <p className="text-xs text-muted">Read-only assigned inventory and ticket requests, limited to selected departments.</p>
       </div>}
       {form.role === 'Admin' ? (
@@ -141,7 +147,7 @@ function UserForm({ initial, onSaved, onCancel }) {
       )}
       <div className={tw.formActions}>
         <button type="button" className={tw.btn} onClick={onCancel}>Cancel</button>
-        <button className={tw.btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Save User'}</button>
+        <button className={tw.btnPrimary} disabled={saving||departmentBlocked}>{saving ? 'Saving…' : 'Save User'}</button>
       </div>
     </form>
   );
@@ -152,6 +158,8 @@ export default function Users() {
   const { user: me } = useAuth();
   const [modal, setModal] = useState(null);
   const { data, loading, error, reload } = useAsync(api.users);
+  // Fetch the lightweight department catalog with the page, not at modal open.
+  const departmentCatalog = useAsync(api.myDepartments,[me?._id]);
   const pg = usePagination(data || []);
 
   const remove = async (u) => {
@@ -230,7 +238,7 @@ export default function Users() {
       </section>
       {modal && (
         <Modal title={modal.user ? 'Edit User' : 'Add User'} onClose={() => setModal(null)} width={620}>
-          <UserForm initial={modal.user} onCancel={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />
+          <UserForm initial={modal.user} departmentCatalog={departmentCatalog} onCancel={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />
         </Modal>
       )}
     </>
