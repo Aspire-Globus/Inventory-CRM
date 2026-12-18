@@ -23,13 +23,13 @@ test('admin-saved IT handler manages tickets and receives alerts without Raise t
   assert.equal(isTicketHandler(u),true);
   assert.equal(canTicket(u,'ticketsRaise'),false);
   assert.equal(canTicket(u,'ticketsComment'),true);
-  assert.deepEqual(ticketScope(u),{});
-  assert.deepEqual(ticketNotificationScope(u),{entity:'Ticket'});
+  assert.deepEqual(ticketScope(u),{$nor:[{requestKind:'stock',createdBy:{$ne:'a'}}]});
+  assert.deepEqual(ticketNotificationScope(u),{entity:'Ticket',$nor:[{'meta.requestKind':'stock','meta.requesterId':{$ne:'a'}}]});
   assert.equal(canViewDepartment(u,'HR'),false);
 });
 test('ticket notifications reach requester, admins and IT handlers',()=>{
   assert.deepEqual(ticketNotificationScope(member),{entity:'Ticket','meta.requesterId':'b','meta.departmentId':{$in:['HR']}});
-  assert.deepEqual(ticketNotificationScope(settings({role:'Staff'},'IT',true)),{entity:'Ticket'});
+  assert.deepEqual(ticketNotificationScope(settings({role:'Staff',_id:'it'},'IT',true)),{entity:'Ticket',$nor:[{'meta.requestKind':'stock','meta.requesterId':{$ne:'it'}}]});
   assert.deepEqual(ticketNotificationScope({role:'Admin'}),{entity:'Ticket'});
 });
 test('terminal ticket states cannot be modified',()=>{

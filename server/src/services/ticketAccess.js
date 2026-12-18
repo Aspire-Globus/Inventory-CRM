@@ -42,10 +42,13 @@ export const isTicketHandler = u => canTicket(u,'ticketsManage');
 export const departmentScope = u => (u?.departmentIds || []).map(String);
 export const canViewDepartment = (u, id) => !isScoped(u) || departmentScope(u).includes(String(id));
 const none=()=>({_id:{$exists:false}});
-export const ticketScope = u => !canTicket(u,'ticketsView') ? none() : isTicketHandler(u) ? {} : u.role === 'Manager'
+// Stock requests go to administrators only; IT handlers can still see their own
+// stock requests and continue handling the regular department tickets.
+export const canManageTicket=(u,t)=>isTicketHandler(u)&&(u.role==='Admin'||t.requestKind!=='stock');
+export const ticketScope = u => !canTicket(u,'ticketsView') ? none() : u.role==='Admin' ? {} : isTicketHandler(u) ? {$nor:[{requestKind:'stock',createdBy:{$ne:u._id}}]} : u.role === 'Manager'
   ? { department: { $in: departmentScope(u) } }
   : { createdBy: u._id, ...(isScoped(u) ? { department: { $in: departmentScope(u) } } : {}) };
-export const ticketNotificationScope = u => !canTicket(u,'ticketsNotifications') ? none() : isTicketHandler(u) ? {entity:'Ticket'} : {
+export const ticketNotificationScope = u => !canTicket(u,'ticketsNotifications') ? none() : u.role==='Admin' ? {entity:'Ticket'} : isTicketHandler(u) ? {entity:'Ticket',$nor:[{'meta.requestKind':'stock','meta.requesterId':{$ne:String(u._id)}}]} : {
   entity:'Ticket', 'meta.requesterId':String(u._id),
   ...(isScoped(u)?{'meta.departmentId':{$in:departmentScope(u)}}:{})
 };

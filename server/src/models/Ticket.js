@@ -1,11 +1,14 @@
 import mongoose from 'mongoose';
 import { TICKET_STATUSES } from '../services/ticketAccess.js';
-export const REQUEST_TYPES=['New inventory','Replacement','Repair','Additional quantity','Other'];
+import {REQUEST_TYPES} from '../services/stockTickets.js';
+export {REQUEST_TYPES};
 export const PRIORITIES=['Low','Normal','High','Urgent'];
 const oid=mongoose.Schema.Types.ObjectId;
 const schema=new mongoose.Schema({
   code:{type:String,required:true,unique:true},
-  department:{type:oid,ref:'Department',required:true}, departmentName:{type:String,required:true},
+  requestKind:{type:String,enum:['department','stock'],default:'department'},
+  inventoryItem:{type:oid,ref:'Item'}, availableAtRequest:Number,totalAtRequest:Number,
+  department:{type:oid,ref:'Department',required:function(){return this.requestKind!=='stock';}}, departmentName:{type:String,required:true},
   createdBy:{type:oid,ref:'User',required:true}, requesterName:String,
   employee:{type:oid,ref:'Employee'}, employeeName:String,
   assignment:{type:oid}, assignmentKind:{type:String,enum:['employee','department']},

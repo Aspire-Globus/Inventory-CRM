@@ -1,4 +1,5 @@
-import {resolveTicketItems,ticketItemSummary} from '../services/ticketItems.js';
+import {isStockRequester,requestTypesFor,stockCatalogItem,stockTicketFields} from '../services/stockTickets.js';
+import {resolveTicketItems,resolveTicketSerial,ticketItemSummary} from '../services/ticketItems.js';
 import {Router} from 'express';
 import mongoose from 'mongoose';
 import crypto from 'node:crypto';
@@ -9,7 +10,7 @@ import Category from '../models/Category.js';
 import Item from '../models/Item.js';
 import {departmentPhoto} from '../middleware/departmentUpload.js';
 import {departmentAssets,allowedDepartments} from './scopedInventory.js';
-import {canTicket,isTicketHandler,ticketScope,TICKET_STATUSES,TICKET_TRANSITIONS} from '../services/ticketAccess.js';
+import {canTicket,canManageTicket,ticketScope,TICKET_STATUSES,TICKET_TRANSITIONS} from '../services/ticketAccess.js';
 import {asyncHandler,HttpError,escapeRegex,pageParams,paged} from '../utils/http.js';
 import {notify} from '../services/audit.js';
 const router=Router();
@@ -22,18 +23,21 @@ const scopedTicket=async(req,extra={})=>{
   if(!ticket)throw new HttpError(404,'Ticket not found');
   return ticket;
 };
-const alert=async(req,t,action,message)=>notify(req,{action,entity:'Ticket',entityId:t._id,entityName:t.code,message,meta:{link:'/tickets?open='+t._id,requesterId:String(t.createdBy),departmentId:String(t.department)}});
+const alert=async(req,t,action,message)=>notify(req,{action,entity:'Ticket',entityId:t._id,entityName:t.code,message,meta:{link:'/tickets?open='+t._id,requesterId:String(t.createdBy),requestKind:t.requestKind||'department',...(t.department?{departmentId:String(t.department)}:{})}});
 router.get('/options',asyncHandler(async(req,res)=>{
-  const [departments,categories,items]=await Promise.all([allowedDepartments(req.user),Category.find().select('name').sort('name').lean(),Item.find({status:'Active'}).select('name category').sort('name').lean()]);
-  // Catalog names only, no stock levels, pricing or other departments' assignments.
-  res.json({departments,categories,items});
+  const staff=isStockRequester(req.user);
+  const [departments,categories,items]=await Promise.all([allowedDepartments(req.user),Category.find().select('name').sort('name').lean(),Item.find({status:'Active'}).select(staff?'name category subCategory model totalQuantity assignedQuantity outOfServiceQuantity':'name category').sort('name').lean()]);
+  // Stock values are returned only to Staff, who already have inventory visibility.
+  // Manager catalog remains names only; no prices or assignment data.
+  res.json({departments,categories,items:staff?items.map(stockCatalogItem):items});
 }));
 router.get('/',asyncHandler(async(req,res)=>{
   res.set('Cache-Control','private, no-store');
   const f={...ticketScope(req.user)};
   if(PRIORITIES.includes(req.query.priority))f.priority=req.query.priority;
   if(REQUEST_TYPES.includes(req.query.type))f.type=req.query.type;
-  if(req.query.department&&mongoose.isValidObjectId(req.query.department))f.$and=[{department:req.query.department}];
+  if(req.query.department==='stock')f.requestKind='stock';
+  else if(req.query.department&&mongoose.isValidObjectId(req.query.department))f.$and=[{department:req.query.department}];
   if(req.query.from||req.query.to){
     const validDay=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v));
     if(req.query.from&&!validDay(req.query.from)||req.query.to&&!validDay(req.query.to))throw new HttpError(400,'Invalid date filter');
@@ -41,7 +45,7 @@ router.get('/',asyncHandler(async(req,res)=>{
     if(req.query.from)f.createdAt.$gte=new Date(req.query.from+'T00:00:00+05:30');
     if(req.query.to)f.createdAt.$lt=new Date(new Date(req.query.to+'T00:00:00+05:30').getTime()+86400000);
   }
-  if(req.query.search){const q=new RegExp(escapeRegex(String(req.query.search).slice(0,100)),'i');f.$or=[{code:q},{itemName:q},{departmentName:q},{requesterName:q},{employeeName:q},{'assignedItems.itemName':q},{'assignedItems.serialNumber':q}]}
+  if(req.query.search){const q=new RegExp(escapeRegex(String(req.query.search).slice(0,100)),'i');f.$or=[{code:q},{itemName:q},{departmentName:q},{requesterName:q},{employeeName:q},{serialNumber:q},{'assignedItems.itemName':q},{'assignedItems.serialNumber':q}]}
   const p=pageParams({...req.query,page:req.query.page||1});
   // Tab counts respect all filters except the selected status, and all existing authorization.
   const selected=TICKET_STATUSES.includes(req.query.status)?{...f,status:req.query.status}:f;
@@ -60,7 +64,16 @@ router.get('/',asyncHandler(async(req,res)=>{
 }));
 router.post('/',requireTicketPerm('ticketsRaise'),departmentPhoto,asyncHandler(async(req,res)=>{
   const b=req.body, type=b.type, priority=b.priority;
-  if(!REQUEST_TYPES.includes(type)||!PRIORITIES.includes(priority))throw new HttpError(400,'Select a valid request type and priority');
+  if(!requestTypesFor(req.user).includes(type)||!PRIORITIES.includes(priority))throw new HttpError(400,'Select a valid request type and priority');
+  if(isStockRequester(req.user)){
+    if(type==='Low stock'&&!mongoose.isValidObjectId(b.itemId))throw new HttpError(400,'Select an inventory item');
+    const item=type==='Low stock'?await Item.findOne({_id:b.itemId,status:'Active'}).select('name category status totalQuantity assignedQuantity outOfServiceQuantity').lean():null;
+    const fields=stockTicketFields(b,item);
+    if(type==='New inventory'&&!await Category.exists({name:fields.category}))throw new HttpError(400,'Select a valid inventory category');
+    const t=await Ticket.create({...fields,code:'TKT-'+crypto.randomBytes(6).toString('hex').toUpperCase(),createdBy:req.user._id,requesterName:req.user.name,priority,attachment:req.file?.buffer,attachmentType:req.file?.mimetype,history:[{actor:req.user.name,action:'Raised'}]});
+    await alert(req,t,'ticket_created',t.code+' — '+req.user.name+' requested '+fields.itemName+' × '+fields.quantity+' ('+type+')');
+    return res.status(201).json({_id:t._id,code:t.code,status:t.status});
+  }
   const {department,employees,assets}=await departmentAssets(req.user,b.department);
   const employee=b.employee?employees.find(e=>String(e._id)===b.employee):null;
   if(b.employee&&!employee)throw new HttpError(400,'Employee is not in this department');
@@ -69,7 +82,7 @@ router.post('/',requireTicketPerm('ticketsRaise'),departmentPhoto,asyncHandler(a
   const itemName=first?ticketItemSummary(assignedItems):text(b.itemName,200);
   const description=text(b.description,3000),quantity=Number(b.quantity);
   if(!itemName||!description)throw new HttpError(400,'Enter an item and description');
-  const t=await Ticket.create({code:'TKT-'+crypto.randomBytes(6).toString('hex').toUpperCase(),department:department._id,departmentName:department.name,createdBy:req.user._id,requesterName:req.user.name,employee:employee?._id,employeeName:employee?.name||'Department',assignment:assignedItems.length===1?first.assignment:undefined,assignmentKind:assignedItems.length===1?first.assignmentKind:undefined,serialNumber:assignedItems.length===1?first.serialNumber:undefined,assignedItems:assignedItems.length?assignedItems:undefined,category:first?.category||text(b.category,200),type,priority,itemName,description,quantity,attachment:req.file?.buffer,attachmentType:req.file?.mimetype,history:[{actor:req.user.name,action:'Raised'}]});
+  const t=await Ticket.create({code:'TKT-'+crypto.randomBytes(6).toString('hex').toUpperCase(),department:department._id,departmentName:department.name,createdBy:req.user._id,requesterName:req.user.name,employee:employee?._id,employeeName:employee?.name||'Department',assignment:assignedItems.length===1?first.assignment:undefined,assignmentKind:assignedItems.length===1?first.assignmentKind:undefined,serialNumber:resolveTicketSerial(b,assignedItems),assignedItems:assignedItems.length?assignedItems:undefined,category:first?.category||text(b.category,200),type,priority,itemName,description,quantity,attachment:req.file?.buffer,attachmentType:req.file?.mimetype,history:[{actor:req.user.name,action:'Raised'}]});
   await alert(req,t,'ticket_created',t.code+' — '+department.name+' requested '+itemName);
   res.status(201).json({_id:t._id,code:t.code,status:t.status});
 }));
@@ -95,8 +108,9 @@ router.get('/:id/attachment',asyncHandler(async(req,res)=>{
   res.send(t.attachment);
 }));
 router.patch('/:id/status',asyncHandler(async(req,res)=>{
-  if(!isTicketHandler(req.user))throw new HttpError(403,'Only IT ticket handlers and administrators can change status');
-  const t=await scopedTicket(req);const status=req.body.status,note=text(req.body.note,2000);
+  const t=await scopedTicket(req);
+  if(!canManageTicket(req.user,t))throw new HttpError(403,t.requestKind==='stock'?'Only administrators can change stock request status':'Only IT ticket handlers and administrators can change status');
+  const status=req.body.status,note=text(req.body.note,2000);
   if(!TICKET_TRANSITIONS[t.status]?.includes(status)||!note)throw new HttpError(400,'Choose a valid next status and add an update note');
   const updated=await Ticket.findOneAndUpdate({_id:t._id,status:t.status},{$set:{status},$push:{history:{actor:req.user.name,action:status,note,at:new Date()}}},{new:true,runValidators:true});
   if(!updated)throw new HttpError(409,'Ticket changed. Reload and try again.');
