@@ -5,11 +5,14 @@ test('uses combined count, not total notification count for Tickets',async()=>{
   const counts=await loadNotificationBadgeCounts({unreadCount:async()=>({count:30,ticketCount:5}),notifications:()=>{throw new Error('unexpected fallback');}});
   assert.deepEqual(counts,{count:30,ticketCount:5});
 });
-test('older response without ticketCount uses exact unread Ticket pagination total',async()=>{
-  let params;
-  const counts=await loadNotificationBadgeCounts({unreadCount:async()=>({count:30}),notifications:async p=>{params=p;return {data:[{}],total:12};}});
-  assert.deepEqual(params,{entity:'Ticket',unread:'true',page:1,limit:1});
-  assert.deepEqual(counts,{count:30,ticketCount:12});
+test('older response without ticketCount deduplicates IDs across pages',async()=>{
+ const params=[];
+ const counts=await loadNotificationBadgeCounts({unreadCount:async()=>({count:30}),notifications:async p=>{
+  params.push(p);
+  return {data:p.page===1?[{entityId:'a'},{entityId:'a'}]:[{entityId:'a'},{entityId:'b'}],totalPages:2,total:4};
+ }});
+ assert.deepEqual(params,[1,2].map(page=>({entity:'Ticket',unread:'true',page,limit:100})));
+ assert.deepEqual(counts,{count:30,ticketCount:2});
 });
 test('zero is a valid result; reads remove the count',async()=>{
   const counts=await loadNotificationBadgeCounts({unreadCount:async()=>({count:8,ticketCount:0}),notifications:()=>{throw new Error('unexpected fallback');}});

@@ -260,8 +260,8 @@ export default function Layout() {
               {n.to === '/tickets' && ticketCount > 0 && (
                 <span
                   className="ml-auto shrink-0 inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full !bg-danger !text-white text-[11.5px] font-bold leading-none"
-                  title={`${ticketCount} unread ticket notifications`}
-                  aria-label={`${ticketCount} unread ticket notifications`}
+                  title={`${ticketCount} tickets with unread updates`}
+                  aria-label={`${ticketCount} tickets with unread updates`}
                 >{badgeText(ticketCount)}</span>
               )}
               {n.badge && badges[n.badge] > 0 && (

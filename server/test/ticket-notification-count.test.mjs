@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { unreadNotificationFilters } from '../src/services/notificationCounts.js';
+import { unreadNotificationFilters, countUnreadTickets } from '../src/services/notificationCounts.js';
 import { ticketNotificationScope } from '../src/services/ticketAccess.js';
 
 test('admin ticket badge intersects the existing notification visibility', () => {
@@ -32,4 +32,20 @@ test('denied ticket scope cannot be widened by applying the badge filter', () =>
   const { total, tickets } = unreadNotificationFilters(scope, 'staff');
   assert.deepEqual(total, { _id: { $exists: false }, readBy: { $ne: 'staff' } });
   assert.deepEqual(tickets, { $and: [total, { entity: 'Ticket' }] });
+});
+
+test('sidebar counts distinct existing accessible ticket IDs, not notifications',async()=>{
+ const user={role:'Manager',_id:'m',departmentIds:['IT']};
+ const {tickets}=unreadNotificationFilters(ticketNotificationScope(user),user._id);
+ const count=await countUnreadTickets(user,tickets,async filter=>{
+   assert.deepEqual(filter,tickets);
+   return ['a','b',null,'deleted'];
+ },async filter=>{
+   assert.deepEqual(filter,{$and:[{department:{$in:['IT']}},{_id:{$in:['a','b','deleted']}}]});
+   return 2;
+ });
+ assert.equal(count,2);
+});
+test('no unread IDs skips ticket query',async()=>{
+ assert.equal(await countUnreadTickets({role:'Admin'}, {},async()=>[],()=>{throw new Error('unexpected query')}),0);
 });

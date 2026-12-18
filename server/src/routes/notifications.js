@@ -1,7 +1,8 @@
 import {isScoped,ticketNotificationScope} from '../services/ticketAccess.js';
 import { Router } from 'express';
-import { unreadNotificationFilters } from '../services/notificationCounts.js';
+import { unreadNotificationFilters, countUnreadTickets } from '../services/notificationCounts.js';
 import Notification from '../models/Notification.js';
+import Ticket from '../models/Ticket.js';
 import User from '../models/User.js';
 import { asyncHandler, pageParams, paged, pageArray } from '../utils/http.js';
 
@@ -51,7 +52,7 @@ router.get(
     const { total, tickets } = unreadNotificationFilters(visibility(req), req.user._id);
     const [count, ticketCount] = await Promise.all([
       Notification.countDocuments(total),
-      Notification.countDocuments(tickets),
+      countUnreadTickets(req.user,tickets,filter=>Notification.distinct('entityId',filter),filter=>Ticket.countDocuments(filter)),
     ]);
     res.json({ count, ticketCount });
   })

@@ -73,8 +73,8 @@ test('admin has two groups with same permission scope and no lost legacy tickets
 test('source unread counts use only authorized tickets and preserve incoming and personal totals',()=>{
  const groups=tickets.map((t,i)=>({_id:t._id,count:i+1}));
  const visible=tickets.filter(t=>matches(t,ticketScope(user)));
- assert.deepEqual(summarizeInboxUnread(user,groups,visible,users),{mine:6,manager:30});
- assert.deepEqual(summarizeInboxUnread(normal,groups,tickets.filter(t=>matches(t,ticketScope(normal))),users),{mine:6});
+ assert.deepEqual(summarizeInboxUnread(user,groups,visible,users),{mine:3,manager:5});
+ assert.deepEqual(summarizeInboxUnread(normal,groups,tickets.filter(t=>matches(t,ticketScope(normal))),users),{mine:3});
 });
 test('Staff cannot approve their own requests, including legacy ones; incoming handler and administrator actions remain available',()=>{
  for(const t of tickets.slice(0,3)){

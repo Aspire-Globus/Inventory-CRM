@@ -63,5 +63,5 @@ test('only administrators get a role-separated inbox; no admin creation',()=>{
 });
 test('source unread counts match ticket groups, ignoring unrelated or missing tickets',()=>{
  const counts=summarizeSourceUnread([{_id:'s1',count:3},{_id:'m1',count:2},{_id:'m2',count:1},{_id:'o2',count:4},{_id:'nonexistent',count:9}],tickets,users);
- assert.deepEqual(counts,{staff:3,manager:7});
+ assert.deepEqual(counts,{staff:1,manager:3});
 });

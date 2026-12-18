@@ -496,7 +496,7 @@ export function buildSpec(serverUrl = '/') {
           responses: ok(arr(ref('Notification'))),
         },
       },
-      '/api/notifications/unread-count': { get: { tags: ['Notifications'], summary: 'Unread count (for a badge)', description: perm('notifications'), responses: ok({ type: 'object', properties: { count: { type: 'integer' } } }) } },
+      '/api/notifications/unread-count': { get: { tags: ['Notifications'], summary: 'Unread count (for badges)', description: 'count is the number of unread notifications; ticketCount is the number of distinct accessible tickets with unread updates.' + perm('notifications'), responses: ok({ type: 'object', properties: { count: { type: 'integer' }, ticketCount: { type: 'integer' } } }) } },
       '/api/notifications/{id}/read': { post: { tags: ['Notifications'], summary: 'Mark one as read', description: perm('notifications'), parameters: [idParam()], responses: ok(OkTrue) } },
       '/api/notifications/clear': {
         post: { tags: ['Notifications'], summary: 'Clear all from MY bell (hidden for me only, marked read; others and the full history keep them)', responses: ok({ type: 'object', properties: { ok: { type: 'boolean' }, clearedAt: { type: 'string', format: 'date-time' } } }) },

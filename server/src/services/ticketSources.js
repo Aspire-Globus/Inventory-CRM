@@ -20,8 +20,8 @@ export function adminTicketSource(user,source){
 export function summarizeSourceUnread(groups,tickets,users){
   const counts={staff:0,manager:0};
   const roles=new Map(users.map(u=>[String(u._id),u.role]));
-  const groupCounts=new Map(groups.map(g=>[String(g._id),g.count]));
-  for(const t of tickets)counts[ticketSource(t,roles.get(String(t.createdBy)))]+=groupCounts.get(String(t._id))||0;
+  const unreadIds=new Set(groups.filter(g=>g.count>0).map(g=>String(g._id)));
+  for(const t of tickets)if(unreadIds.delete(String(t._id)))counts[ticketSource(t,roles.get(String(t.createdBy)))]+=1;
   return counts;
 }
 
@@ -56,12 +56,12 @@ export function ticketInboxSourceForTicket(user,ticket,legacyRole){
 export function summarizeInboxUnread(user,groups,tickets,users){
   const counts=Object.fromEntries(ticketInboxKeys(user).map(key=>[key,0]));
   const roles=new Map(users.map(u=>[String(u._id),u.role]));
-  const byTicket=new Map(groups.map(g=>[String(g._id),g.count]));
+  const unreadIds=new Set(groups.filter(g=>g.count>0).map(g=>String(g._id)));
   // The route provides only authorized tickets, so counts cannot leak private
   // stock requests or unrelated department tickets.
   for(const t of tickets){
     const key=ticketInboxSourceForTicket(user,t,roles.get(String(t.createdBy)));
-    if(Object.hasOwn(counts,key))counts[key]+=byTicket.get(String(t._id))||0;
+    if(Object.hasOwn(counts,key)&&unreadIds.delete(String(t._id)))counts[key]+=1;
   }
   return counts;
 }
