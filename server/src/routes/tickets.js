@@ -1,4 +1,4 @@
-import {isStockRequester,requestTypesFor,stockCatalogItem,stockTicketFields} from '../services/stockTickets.js';
+import {isStockRequester,requestTypesFor,stockCatalogItem,stockTicketFields,validateStockCategory} from '../services/stockTickets.js';
 import {resolveTicketItems,resolveTicketSerial,ticketItemSummary} from '../services/ticketItems.js';
 import {Router} from 'express';
 import mongoose from 'mongoose';
@@ -69,7 +69,7 @@ router.post('/',requireTicketPerm('ticketsRaise'),departmentPhoto,asyncHandler(a
     if(type==='Low stock'&&!mongoose.isValidObjectId(b.itemId))throw new HttpError(400,'Select an inventory item');
     const item=type==='Low stock'?await Item.findOne({_id:b.itemId,status:'Active'}).select('name category status totalQuantity assignedQuantity outOfServiceQuantity').lean():null;
     const fields=stockTicketFields(b,item);
-    if(type==='New inventory'&&!await Category.exists({name:fields.category}))throw new HttpError(400,'Select a valid inventory category');
+    if(type==='New inventory')validateStockCategory(fields,await Category.exists({name:fields.category}));
     const t=await Ticket.create({...fields,code:'TKT-'+crypto.randomBytes(6).toString('hex').toUpperCase(),createdBy:req.user._id,requesterName:req.user.name,priority,attachment:req.file?.buffer,attachmentType:req.file?.mimetype,history:[{actor:req.user.name,action:'Raised'}]});
     await alert(req,t,'ticket_created',t.code+' — '+req.user.name+' requested '+fields.itemName+' × '+fields.quantity+' ('+type+')');
     return res.status(201).json({_id:t._id,code:t.code,status:t.status});

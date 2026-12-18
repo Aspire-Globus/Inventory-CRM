@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {requestTypesFor,stockAvailable,stockCatalogItem,stockTicketFields} from '../src/services/stockTickets.js';
+import {requestTypesFor,stockAvailable,stockCatalogItem,stockTicketFields,validateStockCategory} from '../src/services/stockTickets.js';
 import {ticketScope,ticketNotificationScope,canManageTicket,canTicket,ticketSettingsForAdminSave} from '../src/services/ticketAccess.js';
 import {unreadTicketAlerts} from '../src/services/ticketReadState.js';
 
@@ -49,4 +49,26 @@ test('stock tickets and notifications are restricted to their requester and admi
  assert.deepEqual(ticketNotificationScope(staff),{entity:'Ticket','meta.requesterId':'staff'});
  assert.deepEqual(ticketNotificationScope(it),{entity:'Ticket',$nor:[{'meta.requestKind':'stock','meta.requesterId':{$ne:'it'}}]});
  assert.deepEqual(unreadTicketAlerts(it).$and[0],ticketNotificationScope(it));
+});
+
+test('new category requests can be submitted without adding to the inventory catalog',()=>{
+ const fields=stockTicketFields({...base,categoryMode:'new',category:'  Conference speaker  '});
+ assert.equal(fields.category,'Conference speaker');
+ assert.equal(fields.categoryRequested,true);
+ assert.doesNotThrow(()=>validateStockCategory(fields,null));
+ assert.equal(fields.categoryRequested,true);
+});
+test('existing category mode refuses nonexistent names, and an already existing requested category is canonical',()=>{
+ assert.throws(()=>validateStockCategory(stockTicketFields({...base,categoryMode:'existing'}),false),{status:400});
+ const fields=stockTicketFields({...base,categoryMode:'new'});
+ validateStockCategory(fields,{_id:'existing'});
+ assert.equal(fields.categoryRequested,undefined);
+ assert.equal(fields.category,'Mouse');
+});
+test('new category requests must have a valid nonempty bounded name, and cannot affect low stock tickets',()=>{
+ for(const category of ['','   ','a'.repeat(201),['one','two']])assert.throws(()=>stockTicketFields({...base,categoryMode:'new',category}),{status:400});
+ assert.throws(()=>stockTicketFields({...base,categoryMode:'invalid'}),{status:400});
+ const fields=stockTicketFields({...restock,categoryMode:'new',category:'forged'},item);
+ assert.equal(fields.category,'Keyboard');
+ assert.equal(fields.categoryRequested,undefined);
 });

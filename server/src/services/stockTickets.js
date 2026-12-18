@@ -27,5 +27,15 @@ export function stockTicketFields(body,item) {
     if(!item||item.status!=='Active'||String(item._id)!==body.itemId)throw new HttpError(400,'Select an active inventory item');
     return {...common,inventoryItem:item._id,itemName:item.name,category:item.category,availableAtRequest:stockAvailable(item),totalAtRequest:item.totalQuantity||0};
   }
-  return {...common,itemName:requiredText(body.itemName,200,'Enter an inventory item name'),category:requiredText(body.category,200,'Select an inventory category')};
+  if(body.categoryMode!==undefined&&!['existing','new'].includes(body.categoryMode))throw new HttpError(400,'Select a valid category option');
+  const newCategory=body.categoryMode==='new';
+  const category=requiredText(body.category,200,newCategory?'Enter a new category name':'Select an inventory category');
+  return {...common,itemName:requiredText(body.itemName,200,'Enter an inventory item name'),category,...(newCategory?{categoryRequested:true}:{})};
+}
+
+// A requested category is ticket information only; never create a Category here.
+export function validateStockCategory(fields,categoryExists) {
+  if(fields.type!=='New inventory')return;
+  if(categoryExists){delete fields.categoryRequested;return;}
+  if(!fields.categoryRequested)throw new HttpError(400,'Select an existing category or request a new category');
 }
