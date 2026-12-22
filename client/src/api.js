@@ -59,28 +59,10 @@ export const api = {
   editDepartmentAssignment: (id, body) => request(`/department-assignments/${id}`, { method: 'PATCH', body }),
   returnDepartmentAssignment: (id, body) => request(`/department-assignments/${id}/return`, { method: 'POST', body }),
   transferDepartmentAssignment: (id, body) => request(`/department-assignments/${id}/transfer`, { method: 'POST', body }),
-// Subscriptions
-subscriptions: () => request('/subscriptions'),
-
-subscriptionDepartments: () =>
-  request('/subscriptions/form/departments'),
-
-subscriptionEmployees: department =>
-  request('/subscriptions/form/employees', {
-    params: { department }
-  }),
-
-importSubscriptions: body =>
-  request('/subscriptions/import', { method: 'POST', body }),
-
-createSubscription: body =>
-  request('/subscriptions', { method: 'POST', body }),
-
-updateSubscription: (id, body) =>
-  request(`/subscriptions/${id}`, { method: 'PUT', body }),
-
-deleteSubscription: id =>
-  request(`/subscriptions/${id}`, { method: 'DELETE' }),  importSubscriptions: body => request('/subscriptions/import',{method:'POST',body}),
+  subscriptions: () => request('/subscriptions'),
+  subscriptionDepartments: () => request('/subscriptions/form/departments'),
+  subscriptionEmployees: department => request('/subscriptions/form/employees',{params:{department}}),
+  importSubscriptions: body => request('/subscriptions/import',{method:'POST',body}),
   createSubscription: body => request('/subscriptions',{method:'POST',body}),
   updateSubscription: (id,body) => request(`/subscriptions/${id}`,{method:'PUT',body}),
   deleteSubscription: id => request(`/subscriptions/${id}`,{method:'DELETE'}),
@@ -124,7 +106,6 @@ deleteSubscription: id =>
   item: (id) => request(`/items/${id}`),
   createItem: (body) => request('/items', { method: 'POST', body }),
   updateItem: (id, body) => request(`/items/${id}`, { method: 'PUT', body }),
-  addStock: (id, body) => request(`/items/${id}/stock`, { method: 'POST', body }),
   // Inventory is never deleted — set status 'Active' or 'Inactive'
   setItemStatus: (id, status) => request(`/items/${id}/status`, { method: 'PATCH', body: { status } }),
 

@@ -33,3 +33,18 @@ test('changing department clears employee but preserves other filters',()=>{
  assert.deepEqual(changeSubscriptionFilter(f,'department','IT'),f);
  assert.deepEqual(changeSubscriptionFilter(f,'employee','c'),{...f,employee:'c'});
 });
+test('search finds Super Admin by name',()=>{
+ const row={name:'Design tool',assignmentType:'Super Admin',superAdminName:'Example Owner'};
+ assert.equal(matchesSubscription(row,{...emptyFilters,search:'example owner'},'purchaseDate','accountEmail'),true);
+ assert.equal(matchesSubscription(row,{...emptyFilters,search:'super admin'},'purchaseDate','accountEmail'),true);
+});
+
+test('shared subscription matches each Super Admin by search and Used by filter',()=>{
+ const row={name:'Shared tool',assignmentType:'Super Admin',superAdminNames:['Baltej Barar','Rajwinder Kaur','Angad Singh']};
+ for(const name of row.superAdminNames){
+  assert.equal(matchesSubscription(row,{...emptyFilters,search:name},'purchaseDate','accountEmail'),true);
+  assert.equal(matchesSubscription(row,{...emptyFilters,employee:'super-admin:'+name},'purchaseDate','accountEmail'),true);
+ }
+ assert.equal(employeeFilterOptions([row],'').length,3);
+ assert.equal(employeeFilterOptions([row],'IT').length,0);
+});

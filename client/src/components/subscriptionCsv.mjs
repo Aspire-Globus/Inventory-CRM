@@ -1,8 +1,8 @@
 export const subscriptionCsvColumns = [
-  ['name','Software / Tool'], ['plan','Membership plan'], ['accountEmail','Registered email'], ['phoneNumber','Phone number'],
-  ['department','Department'], ['employeeCodes','Employee IDs',true], ['amount','Amount per billing cycle'], ['currency','Currency'],
+  ['name','Software / Tool'], ['plan','Membership plan',true], ['accountEmail','Registered email'], ['phoneNumber','Phone number'],
+  ['department','Department',true], ['employeeCodes','Employee IDs',true], ['amount','Amount per billing cycle'], ['currency','Currency'],
   ['cycle','Billing cycle'], ['billingMonths','Billing period (months)',true], ['seats','Number of licenses'],
-  ['purchaseDate','Purchase date'], ['renewalDate','Next renewal date'], ['status','Status'], ['paymentRenewal','Payment renewal'], ['notes','Notes',true],
+  ['purchaseDate','Purchase date'], ['renewalDate','Next renewal date'], ['status','Status'], ['paymentRenewal','Payment renewal'], ['notes','Notes',true], ['assignmentType','Assignment type',true], ['superAdminNames','Super Admin names',true],
 ];
 export const subscriptionCsvHeaders=subscriptionCsvColumns.map(c=>c[1]);
 const norm=v=>String(v??'').replace(/^\uFEFF/,'').trim().toLowerCase();

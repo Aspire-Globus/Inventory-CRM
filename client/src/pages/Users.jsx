@@ -25,9 +25,8 @@ import { tw } from '../components/tw.js';
 // ========================================
 
 export const PERMISSION_LABELS = {
-  inventory: 'Add / edit inventory items, stock and categories',
-  departments: 'Add / edit departments',
-  employees: 'Add / edit employees',
+  inventoryAdd: 'Add inventory items and categories',
+  inventoryEdit: 'Edit inventory items and categories',
   assignments: 'Assign and return items',
   delete: 'Delete records (moves them to the Recycle Bin)',
   notifications: 'Receive change notifications',
@@ -37,6 +36,7 @@ export const PERMISSION_LABELS = {
 };
 
 const ALL = Object.keys(PERMISSION_LABELS);
+const DEFAULT_STAFF = ['inventoryAdd', 'inventoryEdit', 'assignments', 'delete'];
 
 const DEFAULT_STAFF = [
   'inventory',
@@ -79,85 +79,25 @@ function UserForm({
     designation: initial?.designation || '',
     phone: initial?.phone || '',
     password: '',
-
-    permissions: initial
-      ? (initial.permissions || []).filter(p => ALL.includes(p))
-      : [...DEFAULT_STAFF],
+    permissions: initial ? [...new Set((initial.permissions||[]).flatMap(p=>p==='inventory'?['inventoryAdd','inventoryEdit']:[p]).filter(p=>ALL.includes(p)))] : DEFAULT_STAFF,
   });
-
-  const scoped = [
-    'Manager',
-    'Department User'
-  ].includes(form.role);
-
-  const departmentAccess = userDepartmentOptions(
-    departmentCatalog.data,
-    form.departmentIds,
-    departmentCatalog.loading,
-    departmentCatalog.error
-  );
-
-  const departmentBlocked =
-    scoped &&
-    (
-      departmentAccess.state !== 'ready' ||
-      departmentAccess.missing
-    );
-
-
-  // Individual permission selection
-
-  const togglePerm = (p) => {
-    setForm(f => {
-
-      const permissions = new Set(f.permissions);
-
-      if (permissions.has(p)) {
-
-        permissions.delete(p);
-
-        // Removing View also removes Add.
-
-        if (p === 'subscriptionsView') {
-          permissions.delete('subscriptionsAdd');
-        }
-
-      } else {
-
-        permissions.add(p);
-
-        // Adding subscriptions requires viewing access.
-
-        if (p === 'subscriptionsAdd') {
-          permissions.add('subscriptionsView');
-        }
-
-      }
-
-      return {
-        ...f,
-        permissions: [...permissions]
-      };
-    });
-  };
-
-
-  // Permission presets
-
-  const preset = (kind) => setForm(f => ({
-    ...f,
-
-    permissions: scoped
-      ? f.permissions.filter(p =>
-          !['subscriptionsView', 'subscriptionsAdd'].includes(p)
-        )
-      : kind === 'full'
-        ? [...ALL]
-        : kind === 'standard'
-          ? [...DEFAULT_STAFF]
-          : [],
-
-    raiseTickets: kind === 'full',
+  const scoped=['Manager','Department User'].includes(form.role);
+  const departmentAccess=userDepartmentOptions(departmentCatalog.data,form.departmentIds,departmentCatalog.loading,departmentCatalog.error);
+  const departmentBlocked=scoped&&(departmentAccess.state!=='ready'||departmentAccess.missing);
+  const togglePerm = (p) => setForm(f => {
+    const permissions = new Set(f.permissions);
+    if (permissions.has(p)) {
+      permissions.delete(p);
+      if (p === 'subscriptionsView') permissions.delete('subscriptionsAdd');
+    } else {
+      permissions.add(p);
+      if (p === 'subscriptionsAdd') permissions.add('subscriptionsView');
+    }
+    return {...f,permissions:[...permissions]};
+  });
+  const preset = (kind)=>setForm(f=>({...f,
+    permissions:scoped ? f.permissions.filter(p=>!['subscriptionsView','subscriptionsAdd'].includes(p)) : kind==='full'?[...ALL]:kind==='standard'?[...DEFAULT_STAFF]:[],
+    raiseTickets:kind==='full',
   }));
 
   const [saving, setSaving] = useState(false);
@@ -537,50 +477,10 @@ function UserForm({
 
 
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 max-sm:grid-cols-1">
-
-            {ALL.filter(p =>
-              !scoped ||
-              p === 'subscriptionsView' ||
-              (
-                form.role === 'Manager' &&
-                p === 'subscriptionsAdd'
-              )
-            ).map(p => (
-
-              <label
-                key={p}
-                className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px"
-              >
-
-                <input
-                  type="checkbox"
-                  checked={form.permissions.includes(p)}
-                  onChange={() => togglePerm(p)}
-                />
-
-                <span>
-
-                  {p === 'subscriptionsView' &&
-                  form.role === 'Department User'
-
-                    ? 'View subscriptions (assigned departments)'
-
-                    : p === 'subscriptionsAdd' &&
-                      form.role === 'Manager'
-
-                      ? 'Add subscriptions (assigned departments)'
-
-                      : PERMISSION_LABELS[p]
-
-                  }
-
-                </span>
-
-              </label>
-
-            ))}
-
-
+            {ALL.filter(p=>!scoped||p==='subscriptionsView'||(form.role==='Manager'&&p==='subscriptionsAdd')).map(p=><label key={p} className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
+              <input type="checkbox" checked={form.permissions.includes(p)} onChange={()=>togglePerm(p)}/>
+              <span>{p==='subscriptionsView'&&form.role==='Department User'?'View subscriptions (assigned departments)':p==='subscriptionsAdd'&&form.role==='Manager'?'Add subscriptions (assigned departments)':PERMISSION_LABELS[p]}</span>
+            </label>)}
             <label className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
 
               <input
@@ -599,17 +499,7 @@ function UserForm({
             </label>
 
           </div>
-
-
-          <small className="text-muted">
-
-            {scoped
-              ? 'This role can view assigned inventory only in its selected departments.'
-              : 'IT Admins can view the dashboard, inventory, employees, assignments and reports; the permissions above control changes.'
-            }
-
-          </small>
-
+          <small className="text-muted">{scoped?'This role can view assigned inventory only in its selected departments.':'IT Admins can view employees and departments. Only Administrators can add or edit them. Inventory add and edit access can be selected independently.'}</small>
         </div>
 
       )}

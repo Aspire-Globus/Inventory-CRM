@@ -38,7 +38,7 @@ export default function SubscriptionFilters({rows,allRows=rows,filters:f,onChang
   </div>
   <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 lg:grid-cols-3`}>
    {saved&&dropdown('Department','department',departmentFilterOptions(allRows),'All departments')}
-   {saved&&dropdown('Used by','employee',employeeFilterOptions(allRows,f.department),'All employees')}
+   {saved&&dropdown('Used by','employee',employeeFilterOptions(allRows,f.department),'All users')}
    {dropdown('Provider','provider',opts('name').map(v=>[v,v]),'All providers')}
    {dropdown('Email account','email',opts(emailField).map(v=>[v,v]),'All accounts')}
    {dropdown('Billing period','cycle',cycles.map(v=>[v,cycleLabel(v)]),'All periods')}

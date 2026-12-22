@@ -1,5 +1,5 @@
 import { HttpError } from '../utils/http.js';
-import { validateSubscription } from './subscriptionForm.js';
+import { validateSubscription, SUPER_ADMIN_NAMES } from './subscriptionForm.js';
 
 export const MAX_SUBSCRIPTION_IMPORT_ROWS = 250;
 const txt = v => typeof v==='string' ? v.trim() : '';
@@ -12,7 +12,7 @@ const day = v => {
   return m ? `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}` : s;
 };
 const dateKey = v => v instanceof Date ? v.toISOString().slice(0,10) : String(v||'').slice(0,10);
-export const subscriptionImportKey = r => JSON.stringify([lower(r.name),lower(r.plan),lower(r.accountEmail),lower(r.department),dateKey(r.purchaseDate)]);
+export const subscriptionImportKey = r => JSON.stringify([lower(r.name),lower(r.plan),lower(r.accountEmail),lower(r.department),r.assignmentType==='Super Admin'?'super admin':'department',dateKey(r.purchaseDate)]);
 
 export async function prepareSubscriptionImport({rows, dryRun}, {departments,employees,existing,validateDocument=()=>{}}) {
   if (typeof dryRun!=='boolean') throw new HttpError(400,'Specify whether this is a preview or import.');
@@ -26,18 +26,21 @@ export async function prepareSubscriptionImport({rows, dryRun}, {departments,emp
     results.push(result);
     try {
       if (!r||typeof r!=='object'||Array.isArray(r)) throw new Error('Invalid row.');
-      const dep=departmentMap.get(lower(r.department));
-      if (!dep) throw new Error('Department must match an existing department.');
+      const assignmentType=choice(r.assignmentType,['Department','Super Admin'])||'Department';
+      const dep=assignmentType==='Department'?departmentMap.get(lower(r.department)):null;
+      if (assignmentType==='Department'&&!dep) throw new Error('Department must match an existing department.');
+      if (assignmentType==='Super Admin'&&(txt(r.department)||txt(r.employeeCodes))) throw new Error('Leave Department and Employee IDs blank for Super Admin subscriptions.');
+      if (assignmentType==='Department'&&txt(r.superAdminNames)) throw new Error('Super Admin names require the Super Admin assignment type.');
       const payment=lower(r.paymentRenewal);
       if (!['automatic','manual','automatic renewal','manual renewal','manual renewal / no auto-renewal'].includes(payment)) throw new Error('Payment renewal must be Automatic or Manual.');
       const data={
         name:txt(r.name),plan:txt(r.plan),accountEmail:txt(r.accountEmail),phoneNumber:txt(r.phoneNumber),
-        department:dep.name,amount:txt(r.amount),currency:choice(r.currency,['INR','USD','EUR','GBP']),
+        assignmentType,superAdminNames:txt(r.superAdminNames).split(/[;,]/).map(v=>choice(v,SUPER_ADMIN_NAMES)).filter(Boolean),department:dep?.name||'',amount:txt(r.amount),currency:choice(r.currency,['INR','USD','EUR','GBP']),
         cycle:choice(r.cycle,['Monthly','Quarterly','Yearly','Lifetime','Custom']),billingMonths:txt(r.billingMonths),seats:txt(r.seats),
         purchaseDate:day(r.purchaseDate),renewalDate:day(r.renewalDate),status:choice(r.status,['Active','Cancelled','Expired']),
         autoRenew:payment.startsWith('automatic'),notes:txt(r.notes),
       };
-      await validateSubscription(data, name=>name===dep.name);
+      await validateSubscription(data, name=>name===dep?.name);
       const codeText=txt(r.employeeCodes);
       const codes=[...new Set(codeText.split(/[;,]/).map(lower).filter(Boolean))];
       if (codes.length>1000) throw new Error('Maximum 1000 employees per subscription.');

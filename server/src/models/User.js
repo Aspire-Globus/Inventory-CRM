@@ -1,11 +1,9 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
-import {
-  canViewSubscriptions,
-  canAddSubscriptions
-} from '../services/subscriptionAccess.js';
+import {canViewSubscriptions,canAddSubscriptions} from '../services/subscriptionAccess.js';
 import { isScoped, ticketPermissionsFor, TICKET_PERMISSION_KEYS, canReceiveNotifications } from '../services/ticketAccess.js';
+import { LEGACY_PERMISSIONS, normalizePermissions, staffCan } from '../services/inventoryPermissions.js';
 import { STORED_ROLES } from '../services/userRoles.js';
 export const ROLES = STORED_ROLES;
 
@@ -13,10 +11,9 @@ export const ROLES = STORED_ROLES;
 export const PERMISSIONS = {
   subscriptions: 'View and manage software subscriptions',
   subscriptionsView: 'View subscriptions',
-    subscriptionsAdd: 'Add subscriptions',
-  inventory: 'Add / edit inventory items, stock and categories',
-  departments: 'Add / edit departments',
-  employees: 'Add / edit employees',
+  subscriptionsAdd: 'Add subscriptions',
+  inventoryAdd: 'Add inventory items and categories',
+  inventoryEdit: 'Edit inventory items and categories',
   assignments: 'Assign and return items',
   delete: 'Delete records (moves them to the Recycle Bin)',
   notifications: 'Receive change notifications',
@@ -24,7 +21,7 @@ export const PERMISSIONS = {
   users: 'Manage Staff login accounts',
 };
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS);
-export const DEFAULT_STAFF_PERMISSIONS = ['inventory', 'departments', 'employees', 'assignments', 'delete'];
+export const DEFAULT_STAFF_PERMISSIONS = ['inventoryAdd', 'inventoryEdit', 'assignments', 'delete'];
 
 const userSchema = new mongoose.Schema(
   {
@@ -32,7 +29,7 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, trim: true, lowercase: true, unique: true },
     password: { type: String, required: true, minlength: 6, select: false },
     role: { type: String, enum: ROLES, default: 'Staff' },
-    permissions: { type: [{ type: String, enum: ALL_PERMISSIONS }], default: () => [...DEFAULT_STAFF_PERMISSIONS] },
+    permissions: { type: [{ type: String, enum: [...ALL_PERMISSIONS, ...LEGACY_PERMISSIONS] }], default: () => [...DEFAULT_STAFF_PERMISSIONS] },
     departmentIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Department' }],
     ticketHandler: { type: Boolean, default: false }, // legacy compatibility
     ticketPermissions: { type: [{type:String,enum:TICKET_PERMISSION_KEYS}], default: undefined },
@@ -59,19 +56,18 @@ userSchema.methods.checkPassword = function (plain) {
 
 userSchema.methods.can = function (perm) {
   if (perm === 'subscriptionsView') return canViewSubscriptions(this);
-  if (perm === 'subscriptionsAdd') {
-  return canAddSubscriptions(this);
-}
+  if (perm === 'subscriptionsAdd') return canAddSubscriptions(this);
   if (perm === 'users') return this.role === 'Admin';
   if (perm === 'notifications') return canReceiveNotifications(this);
   if (TICKET_PERMISSION_KEYS.includes(perm)) return ticketPermissionsFor(this).includes(perm);
   if (isScoped(this)) return false;
-  return this.role === 'Admin' || (perm !== 'subscriptions' && (this.permissions || []).includes(perm));
+  return this.role === 'Admin' || staffCan(this.permissions, perm, ALL_PERMISSIONS);
 };
 
 userSchema.methods.toJSON = function () {
   const o = this.toObject();
   delete o.password;
+  o.permissions = normalizePermissions(o.permissions, ALL_PERMISSIONS);
   o.effectiveTicketPermissions = ticketPermissionsFor(this);
   o.effectivePermissions = [...ALL_PERMISSIONS,...TICKET_PERMISSION_KEYS].filter(p=>this.can(p));
   return o;

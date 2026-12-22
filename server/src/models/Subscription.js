@@ -9,6 +9,10 @@ const schema = new mongoose.Schema({
   plan: { type: String, trim: true, maxlength: 200, default: '' },
   accountEmail: { type: String, trim: true, maxlength: 254, default: '' },
   phoneNumber: { type: String, trim: true, maxlength: 32, default: '' },
+  // Keep older Unassigned records readable/restorable; form validation disallows new ones.
+  assignmentType: { type: String, enum: ['Department','Super Admin','Unassigned'] },
+  superAdminNames: { type: [String], default: undefined },
+  superAdminName: { type: String, trim: true, maxlength: 200, default: '' },
   department: { type: String, trim: true, maxlength: 200, default: '' },
   assignedEmployees: { type: [assignedEmployeeSchema], default: [] },
   amount: { type: Number, required: true, min: 0 },
