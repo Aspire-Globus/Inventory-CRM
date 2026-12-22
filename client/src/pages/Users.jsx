@@ -3,6 +3,7 @@ import { api, fmtDate } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import SearchSelect from '../components/SearchSelect.jsx';
 import Icon from '../components/Icons.jsx';
+
 import {
   ActionMenu,
   Empty,
@@ -12,6 +13,7 @@ import {
   useAsync,
   useToast
 } from '../components/ui.jsx';
+
 import { initials } from './Employees.jsx';
 import { Pagination, usePagination } from '../components/table.jsx';
 import { TableSkeleton } from '../components/Skeleton.jsx';
@@ -19,14 +21,14 @@ import { accountRoleLabel } from '../components/roleLabels.mjs';
 import { userDepartmentOptions } from '../components/userDepartmentOptions.mjs';
 import { tw } from '../components/tw.js';
 
-
 // ========================================
 // PERMISSIONS
 // ========================================
 
 export const PERMISSION_LABELS = {
-  inventoryAdd: 'Add inventory items and categories',
-  inventoryEdit: 'Edit inventory items and categories',
+  inventory: 'Add / edit inventory items, stock and categories',
+  departments: 'Add / edit departments',
+  employees: 'Add / edit employees',
   assignments: 'Assign and return items',
   delete: 'Delete records (moves them to the Recycle Bin)',
   notifications: 'Receive change notifications',
@@ -36,7 +38,6 @@ export const PERMISSION_LABELS = {
 };
 
 const ALL = Object.keys(PERMISSION_LABELS);
-const DEFAULT_STAFF = ['inventoryAdd', 'inventoryEdit', 'assignments', 'delete'];
 
 const DEFAULT_STAFF = [
   'inventory',
@@ -45,7 +46,6 @@ const DEFAULT_STAFF = [
   'assignments',
   'delete'
 ];
-
 
 // ========================================
 // USER FORM
@@ -57,7 +57,6 @@ function UserForm({
   onCancel,
   departmentCatalog
 }) {
-
   const toast = useToast();
   const { isAdmin } = useAuth();
   const editing = Boolean(initial);
@@ -79,25 +78,77 @@ function UserForm({
     designation: initial?.designation || '',
     phone: initial?.phone || '',
     password: '',
-    permissions: initial ? [...new Set((initial.permissions||[]).flatMap(p=>p==='inventory'?['inventoryAdd','inventoryEdit']:[p]).filter(p=>ALL.includes(p)))] : DEFAULT_STAFF,
+
+    permissions: initial
+      ? (initial.permissions || []).filter(p => ALL.includes(p))
+      : [...DEFAULT_STAFF],
   });
-  const scoped=['Manager','Department User'].includes(form.role);
-  const departmentAccess=userDepartmentOptions(departmentCatalog.data,form.departmentIds,departmentCatalog.loading,departmentCatalog.error);
-  const departmentBlocked=scoped&&(departmentAccess.state!=='ready'||departmentAccess.missing);
-  const togglePerm = (p) => setForm(f => {
-    const permissions = new Set(f.permissions);
-    if (permissions.has(p)) {
-      permissions.delete(p);
-      if (p === 'subscriptionsView') permissions.delete('subscriptionsAdd');
-    } else {
-      permissions.add(p);
-      if (p === 'subscriptionsAdd') permissions.add('subscriptionsView');
-    }
-    return {...f,permissions:[...permissions]};
-  });
-  const preset = (kind)=>setForm(f=>({...f,
-    permissions:scoped ? f.permissions.filter(p=>!['subscriptionsView','subscriptionsAdd'].includes(p)) : kind==='full'?[...ALL]:kind==='standard'?[...DEFAULT_STAFF]:[],
-    raiseTickets:kind==='full',
+
+  const scoped = [
+    'Manager',
+    'Department User'
+  ].includes(form.role);
+
+  const departmentAccess = userDepartmentOptions(
+    departmentCatalog.data,
+    form.departmentIds,
+    departmentCatalog.loading,
+    departmentCatalog.error
+  );
+
+  const departmentBlocked =
+    scoped &&
+    (
+      departmentAccess.state !== 'ready' ||
+      departmentAccess.missing
+    );
+
+  // Individual permission selection
+
+  const togglePerm = (p) => {
+    setForm(f => {
+      const permissions = new Set(f.permissions);
+
+      if (permissions.has(p)) {
+        permissions.delete(p);
+
+        // Removing View also removes Add.
+        if (p === 'subscriptionsView') {
+          permissions.delete('subscriptionsAdd');
+        }
+
+      } else {
+        permissions.add(p);
+
+        // Add subscription permission also requires View.
+        if (p === 'subscriptionsAdd') {
+          permissions.add('subscriptionsView');
+        }
+      }
+
+      return {
+        ...f,
+        permissions: [...permissions]
+      };
+    });
+  };
+
+  // Permission presets
+
+  const preset = (kind) => setForm(f => ({
+    ...f,
+
+    permissions: scoped
+      ? f.permissions.filter(p =>
+          !['subscriptionsView', 'subscriptionsAdd'].includes(p)
+        )
+      : kind === 'full'
+        ? [...ALL]
+        : kind === 'standard'
+          ? [...DEFAULT_STAFF]
+          : [],
+
+    raiseTickets: kind === 'full',
   }));
 
   const [saving, setSaving] = useState(false);
@@ -108,16 +159,13 @@ function UserForm({
       [k]: e.target.value
     }));
 
-
   // Save user
 
   const submit = async (e) => {
-
     e.preventDefault();
     setSaving(true);
 
     try {
-
       const body = { ...form };
 
       if (!isAdmin) {
@@ -142,7 +190,6 @@ function UserForm({
       }
 
       // Retired Department User accounts cannot add subscriptions.
-
       if (form.role === 'Department User') {
         body.permissions = body.permissions.filter(
           p => p !== 'subscriptionsAdd'
@@ -160,7 +207,6 @@ function UserForm({
       onSaved();
 
     } catch (err) {
-
       toast(
         err.message === 'Select Administrator, Staff or Manager'
           ? 'Select Administrator, IT Admin or Manager'
@@ -169,15 +215,11 @@ function UserForm({
       );
 
     } finally {
-
       setSaving(false);
-
     }
   };
 
-
   return (
-
     <form className={tw.form} onSubmit={submit}>
 
       <div className={tw.grid2}>
@@ -286,7 +328,6 @@ function UserForm({
 
       </div>
 
-
       <Field
         label={editing ? 'Reset Password' : 'Password'}
         required={!editing}
@@ -308,8 +349,7 @@ function UserForm({
 
       </Field>
 
-
-      {/* Department access */}
+      {/* DEPARTMENT ACCESS */}
 
       {scoped && (
 
@@ -388,9 +428,7 @@ function UserForm({
                       }))
                     }
                   >
-
                     {d.label} ×
-
                   </button>
 
                 ))}
@@ -398,14 +436,12 @@ function UserForm({
               </div>
 
               {departmentAccess.missing && (
-
                 <p
                   role="alert"
                   className="text-xs text-danger"
                 >
                   Remove unavailable departments before saving.
                 </p>
-
               )}
 
             </>
@@ -421,8 +457,7 @@ function UserForm({
 
       )}
 
-
-      {/* Permission settings */}
+      {/* PERMISSION SETTINGS */}
 
       {form.role === 'Admin' ? (
 
@@ -475,12 +510,53 @@ function UserForm({
 
           </div>
 
+          {/* INDIVIDUAL PERMISSIONS */}
 
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 max-sm:grid-cols-1">
-            {ALL.filter(p=>!scoped||p==='subscriptionsView'||(form.role==='Manager'&&p==='subscriptionsAdd')).map(p=><label key={p} className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
-              <input type="checkbox" checked={form.permissions.includes(p)} onChange={()=>togglePerm(p)}/>
-              <span>{p==='subscriptionsView'&&form.role==='Department User'?'View subscriptions (assigned departments)':p==='subscriptionsAdd'&&form.role==='Manager'?'Add subscriptions (assigned departments)':PERMISSION_LABELS[p]}</span>
-            </label>)}
+
+            {ALL.filter(p =>
+              !scoped ||
+              p === 'subscriptionsView' ||
+              (
+                form.role === 'Manager' &&
+                p === 'subscriptionsAdd'
+              )
+            ).map(p => (
+
+              <label
+                key={p}
+                className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px"
+              >
+
+                <input
+                  type="checkbox"
+                  checked={form.permissions.includes(p)}
+                  onChange={() => togglePerm(p)}
+                />
+
+                <span>
+
+                  {p === 'subscriptionsView' &&
+                    form.role === 'Department User'
+
+                    ? 'View subscriptions (assigned departments)'
+
+                    : p === 'subscriptionsAdd' &&
+                      form.role === 'Manager'
+
+                      ? 'Add subscriptions (assigned departments)'
+
+                      : PERMISSION_LABELS[p]
+                  }
+
+                </span>
+
+              </label>
+
+            ))}
+
+            {/* RAISE TICKET PERMISSION */}
+
             <label className="flex items-start gap-2 text-[13px] cursor-pointer [&_input]:w-4 [&_input]:h-4 [&_input]:mt-px">
 
               <input
@@ -499,11 +575,21 @@ function UserForm({
             </label>
 
           </div>
-          <small className="text-muted">{scoped?'This role can view assigned inventory only in its selected departments.':'IT Admins can view employees and departments. Only Administrators can add or edit them. Inventory add and edit access can be selected independently.'}</small>
+
+          <small className="text-muted">
+
+            {scoped
+              ? 'This role can view assigned inventory only in its selected departments.'
+              : 'IT Admins can view the dashboard, inventory, employees, assignments and reports; the permissions above control changes.'
+            }
+
+          </small>
+
         </div>
 
       )}
 
+      {/* FORM ACTIONS */}
 
       <div className={tw.formActions}>
 
@@ -516,22 +602,18 @@ function UserForm({
         </button>
 
         <button
+          type="submit"
           className={tw.btnPrimary}
           disabled={saving || departmentBlocked}
         >
-
           {saving ? 'Saving…' : 'Save User'}
-
         </button>
 
       </div>
 
     </form>
-
   );
-
 }
-
 
 // ========================================
 // USERS PAGE
@@ -558,6 +640,7 @@ export default function Users() {
 
   const pg = usePagination(data || []);
 
+  // Delete user
 
   const remove = async (u) => {
 
@@ -570,7 +653,6 @@ export default function Users() {
     }
 
     try {
-
       await api.deleteUser(u._id);
 
       toast('User moved to Recycle Bin');
@@ -578,16 +660,14 @@ export default function Users() {
       reload();
 
     } catch (err) {
-
       toast(err.message, 'error');
-
     }
   };
 
-
   return (
-
     <>
+
+      {/* PAGE HEADER */}
 
       <div className={tw.pageHead}>
 
@@ -606,6 +686,7 @@ export default function Users() {
 
       </div>
 
+      {/* USERS LIST */}
 
       <section className={tw.card}>
 
@@ -618,9 +699,7 @@ export default function Users() {
             {data && (
 
               <span className="ml-1.5 align-middle bg-brand-soft text-brand text-xs font-semibold px-2 py-0.5 rounded-md">
-
                 {data.length}
-
               </span>
 
             )}
@@ -629,10 +708,9 @@ export default function Users() {
 
         </div>
 
-
         {loading ? (
 
-          <TableSkeleton rows={6} cols={5} />
+          <TableSkeleton rows={6} cols={8} />
 
         ) : error ? (
 
@@ -640,7 +718,7 @@ export default function Users() {
             {error.message}
           </div>
 
-        ) : !data.length ? (
+        ) : !data?.length ? (
 
           <Empty>No users.</Empty>
 
@@ -667,12 +745,13 @@ export default function Users() {
 
                 </thead>
 
-
                 <tbody>
 
                   {pg.pageRows.map(u => (
 
                     <tr key={u._id}>
+
+                      {/* USER NAME */}
 
                       <td>
 
@@ -686,7 +765,7 @@ export default function Users() {
 
                           {u.name}
 
-                          {String(u._id) === String(me._id) && (
+                          {String(u._id) === String(me?._id) && (
 
                             <small className="text-muted">
                               (you)
@@ -698,9 +777,11 @@ export default function Users() {
 
                       </td>
 
+                      {/* EMAIL */}
 
                       <td>{u.email}</td>
 
+                      {/* ROLE */}
 
                       <td>
 
@@ -716,6 +797,7 @@ export default function Users() {
 
                       </td>
 
+                      {/* ACCESS */}
 
                       <td className="text-[12.5px]">
 
@@ -733,6 +815,7 @@ export default function Users() {
                           </span>
 
                         ) : u.role === 'Admin' ||
+
                           (
                             ALL.every(p =>
                               (u.permissions || []).includes(p)
@@ -741,20 +824,17 @@ export default function Users() {
                           ) ? (
 
                             <span className="inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap bg-ok-soft text-ok">
-
                               Full access
-
                             </span>
 
                         ) : !ALL.some(p =>
                           (u.permissions || []).includes(p)
                         ) &&
+
                           !u.effectiveTicketPermissions?.includes('ticketsRaise') ? (
 
                             <span className="inline-block px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap bg-[#EBEEEA] text-muted">
-
                               View only
-
                             </span>
 
                         ) : (
@@ -771,6 +851,7 @@ export default function Users() {
                             {
                               (u.permissions || [])
                                 .filter(p => ALL.includes(p)).length +
+
                               (
                                 u.effectiveTicketPermissions?.includes('ticketsRaise')
                                   ? 1
@@ -788,6 +869,7 @@ export default function Users() {
 
                       </td>
 
+                      {/* DESIGNATION */}
 
                       <td>
 
@@ -804,14 +886,17 @@ export default function Users() {
 
                       </td>
 
+                      {/* LAST LOGIN */}
 
                       <td>{fmtDate(u.lastLogin)}</td>
 
+                      {/* STATUS */}
 
                       <td>
                         <StatusBadge status={u.status} />
                       </td>
 
+                      {/* ACTIONS */}
 
                       <td className="text-right">
 
@@ -824,13 +909,11 @@ export default function Users() {
                               onClick: () => setModal({ user: u })
                             },
 
-                            String(u._id) !== String(me._id) && {
-
+                            String(u._id) !== String(me?._id) && {
                               label: 'Delete',
                               icon: 'trash',
                               danger: true,
                               onClick: () => remove(u)
-
                             }
 
                           ]}
@@ -848,7 +931,6 @@ export default function Users() {
 
             </div>
 
-
             <Pagination pg={pg} label="users" />
 
           </>
@@ -857,6 +939,7 @@ export default function Users() {
 
       </section>
 
+      {/* ADD / EDIT USER MODAL */}
 
       {modal && (
 
@@ -881,7 +964,5 @@ export default function Users() {
       )}
 
     </>
-
   );
-
 }
