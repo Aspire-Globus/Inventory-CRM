@@ -1,3 +1,12 @@
+import {
+  subscriptionAdminNames
+} from '../components/subscriptionListFilters.mjs';
+
+const SUPER_ADMIN_NAMES = [
+  'Baltej Barar',
+  'Rajwinder Kaur',
+  'Angad Singh'
+];
 import SubscriptionImportDialog from '../components/SubscriptionImportDialog.jsx';
 import RenewalAlerts from '../components/RenewalAlerts.jsx';
 import { useState } from 'react';
