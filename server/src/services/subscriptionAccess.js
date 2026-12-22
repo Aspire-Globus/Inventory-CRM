@@ -1,6 +1,40 @@
-// Use a new opt-in key: old "subscriptions" grants were intentionally admin-only.
-export const canViewSubscriptions=u=>u?.role==='Admin'||(u?.permissions||[]).includes('subscriptionsView');
-// Managers and Staff with the explicit permission may read all departments.
-// Retired Department User accounts keep their existing restricted access.
-export const subscriptionScope=(u,departmentNames=[])=>!canViewSubscriptions(u)?{_id:{$exists:false}}:u?.role==='Department User'
-  ? {department:{$in:departmentNames}} : {};
+export const canViewSubscriptions = u =>
+  u?.role === 'Admin' ||
+  (u?.permissions || []).includes('subscriptionsView');
+
+export const canAddSubscriptions = u =>
+  u?.role === 'Admin' ||
+  (
+    ['Staff', 'Manager'].includes(u?.role) &&
+    canViewSubscriptions(u) &&
+    (u.permissions || []).includes('subscriptionsAdd')
+  );
+
+export const subscriptionScope = (u, departmentNames = []) =>
+  !canViewSubscriptions(u)
+    ? { _id: { $exists: false } }
+    : u?.role === 'Department User'
+      ? { department: { $in: departmentNames } }
+      : {};
+
+export const subscriptionCreateDepartmentFilter = u => {
+  if (!canAddSubscriptions(u)) {
+    return { _id: { $exists: false } };
+  }
+
+  if (u.role === 'Manager') {
+    return {
+      _id: { $in: (u.departmentIds || []).map(String) }
+    };
+  }
+
+  return {};
+};
+
+export const canAddSubscriptionToDepartment = (u, departmentId) =>
+  canAddSubscriptions(u) &&
+  Boolean(departmentId) &&
+  (
+    u.role !== 'Manager' ||
+    (u.departmentIds || []).map(String).includes(String(departmentId))
+  );
