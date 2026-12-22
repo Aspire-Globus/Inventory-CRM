@@ -7,7 +7,14 @@ import { Modal, useAsync, useToast } from '../components/ui.jsx';
 import { tw } from '../components/tw.js';
 import SubscriptionBadge from '../components/SubscriptionBadge.jsx';
 import SubscriptionStatusTabs from '../components/SubscriptionStatusTabs.jsx';
-import {renewalState,statusTabs,defaultSubscriptionTab,matchesSubscriptionTab} from '../components/activeBilling.mjs';
+
+import {
+  renewalState,
+  statusTabs,
+  defaultSubscriptionTab,
+  matchesSubscriptionTab
+} from '../components/activeBilling.mjs';
+
 import Icon from '../components/Icons.jsx';
 import SearchSelect from '../components/SearchSelect.jsx';
 import SubscriptionEmployeeSelect from '../components/SubscriptionEmployeeSelect.jsx';
@@ -39,6 +46,7 @@ function Form({initial,onClose,onSaved}) {
     const digits=String(form.phoneNumber).replace(/\D/g,'');
     if(!/^\+?[0-9 ()-]+$/.test(form.phoneNumber.trim())||digits.length<7||digits.length>15){setError('Enter a valid phone number (7–15 digits, including country code if applicable).');return;}
     setBusy(true);
+
     try {
       const {url,_id,createdAt,updatedAt,__v,assignedEmployees,...values}=form;
       const data={...values,superAdminNames:form.assignmentType==='Super Admin'?form.superAdminNames:[],superAdminName:form.assignmentType==='Super Admin'?form.superAdminNames[0]:'',autoRenew:form.autoRenew==='true',amount:Number(form.amount),billingMonths:form.cycle==='Custom'?Number(form.billingMonths):null,seats:Number(form.seats),renewalDate:form.cycle==='Lifetime'?null:form.renewalDate};
@@ -88,6 +96,12 @@ function Form({initial,onClose,onSaved}) {
     <div className="flex justify-end gap-2"><button type="button" className={tw.btn} onClick={onClose}>Cancel</button><button disabled={busy||(form.assignmentType==='Department'&&(departmentsLoading||!!departmentError))} className={tw.btnPrimary}>{busy?'Saving…':'Save Subscription'}</button></div>
   </form>;
 }
+
+
+// ========================================
+// SUBSCRIPTIONS PAGE
+// ========================================
+
 export default function Subscriptions() {
   const {isAdmin,can}=useAuth(); const canAdd=can('subscriptionsAdd'); const toast=useToast(); const {data,loading,error,reload}=useAsync(api.subscriptions);
   const [importOpen,setImportOpen]=useState(false);
