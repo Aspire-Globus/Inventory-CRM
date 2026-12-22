@@ -59,8 +59,28 @@ export const api = {
   editDepartmentAssignment: (id, body) => request(`/department-assignments/${id}`, { method: 'PATCH', body }),
   returnDepartmentAssignment: (id, body) => request(`/department-assignments/${id}/return`, { method: 'POST', body }),
   transferDepartmentAssignment: (id, body) => request(`/department-assignments/${id}/transfer`, { method: 'POST', body }),
-  subscriptions: () => request('/subscriptions'),
-  importSubscriptions: body => request('/subscriptions/import',{method:'POST',body}),
+// Subscriptions
+subscriptions: () => request('/subscriptions'),
+
+subscriptionDepartments: () =>
+  request('/subscriptions/form/departments'),
+
+subscriptionEmployees: department =>
+  request('/subscriptions/form/employees', {
+    params: { department }
+  }),
+
+importSubscriptions: body =>
+  request('/subscriptions/import', { method: 'POST', body }),
+
+createSubscription: body =>
+  request('/subscriptions', { method: 'POST', body }),
+
+updateSubscription: (id, body) =>
+  request(`/subscriptions/${id}`, { method: 'PUT', body }),
+
+deleteSubscription: id =>
+  request(`/subscriptions/${id}`, { method: 'DELETE' }),  importSubscriptions: body => request('/subscriptions/import',{method:'POST',body}),
   createSubscription: body => request('/subscriptions',{method:'POST',body}),
   updateSubscription: (id,body) => request(`/subscriptions/${id}`,{method:'PUT',body}),
   deleteSubscription: id => request(`/subscriptions/${id}`,{method:'DELETE'}),
