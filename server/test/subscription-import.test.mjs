@@ -42,3 +42,14 @@ test('validate import limits and preview flag',async()=>{
  await assert.rejects(preview(Array(251).fill(data)),{status:400});
  await assert.rejects(prepareSubscriptionImport({rows:[data]}, {departments,employees,existing:[]}),{status:400});
 });
+
+test('CSV imports one subscription shared by multiple Super Admins',async()=>{
+ const row={...data,assignmentType:'Super Admin',superAdminNames:'Baltej Barar;Rajwinder Kaur;Angad Singh',department:'',employeeCodes:'',plan:''};
+ const result=await preview([row]);
+ assert.equal(result.results[0].status,'ready');
+ assert.deepEqual(result.prepared[0].data.superAdminNames,['Baltej Barar','Rajwinder Kaur','Angad Singh']);
+ assert.deepEqual(result.prepared[0].data.assignedEmployees,[]);
+ assert.equal((await preview([{...row,superAdminNames:'Unknown'}])).results[0].status,'error');
+ assert.equal((await preview([{...row,employeeCodes:'EMP1'}])).results[0].status,'error');
+ assert.equal((await preview([row],result.prepared.map(x=>x.data))).results[0].status,'skipped');
+});

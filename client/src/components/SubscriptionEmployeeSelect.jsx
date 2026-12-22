@@ -16,7 +16,7 @@ export default function SubscriptionEmployeeSelect({ departmentId, value, onChan
     if (!departmentId) return;
     let alive = true;
     setRoster({ loading: true, rows: [], error: '' });
-    api.employees({ department: departmentId, status: 'Active' })
+    api.subscriptionEmployees(departmentId)
       .then(rows => {
         if (alive) setRoster({ loading: false, rows: [...rows].sort((a,b)=>a.name.localeCompare(b.name)), error: '' });
       })

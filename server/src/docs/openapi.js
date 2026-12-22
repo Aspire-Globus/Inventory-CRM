@@ -20,12 +20,12 @@ const writes = (p) => `\n\n**Permission:** reading is open to any signed-in user
 // Add / edit item as form-data (file upload)
 const ITEM_FORM = {
   type: 'object',
-  required: ['name', 'category', 'totalQuantity', 'unitPrice'],
+  required: ['name', 'category', 'serialNumber', 'unitPrice'],
   properties: {
     name: { type: 'string', example: 'LG 27UL' }, category: { type: 'string', example: 'Monitor' }, subCategory: { type: 'string', example: 'LED' },
-    brand: { type: 'string', example: 'LG' }, model: { type: 'string', example: '27UL' },
+    serialNumber: { type: 'string', example: 'LG-SN-001' }, brand: { type: 'string', example: 'LG' }, model: { type: 'string', example: '27UL' },
     specs: { type: 'string', example: '{"size":"27 inch"}', description: 'JSON string (keys from GET /api/categories/forms)' },
-    totalQuantity: { type: 'integer', example: 3 }, unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number', example: 65000, description: 'Required' }, lowStockPercent: { type: 'integer', example: 20, description: 'Running low when what is on the shelf is this % of the total or less. 0 = only when none are left, -1 = no alert. Leave out = default 20' },
+    totalQuantity: { type: 'integer', enum: [1], default: 1 }, unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number', example: 65000, description: 'Required' },
     vendor: { type: 'string' }, purchaseDate: { type: 'string', format: 'date' }, warrantyUntil: { type: 'string', format: 'date' },
     description: { type: 'string' },
     image: { type: 'string', format: 'binary', description: 'Picture file (max 5 MB). Leave out to keep the current one.' },
@@ -129,7 +129,7 @@ export function buildSpec(serverUrl = '/') {
         },
         post: {
           tags: ['Inventory'], summary: 'Add an item (JSON, or form-data with an image file)',
-          description: `Send **multipart/form-data** to upload a picture: field \`image\` = the file (JPG, PNG, WEBP or GIF, max 5 MB), \`specs\` = a JSON string, all other fields as text. Answers give \`image\` as a **full link** (\`http://<server>/uploads/items/1731.jpg\`) — show it as-is. Plain JSON still works: \`image\` may then be a data URL (\`data:image/jpeg;base64,…\`), which is saved as a file.${writes('inventory')}`,
+          description: `Send **multipart/form-data** to upload a picture: field \`image\` = the file (JPG, PNG, WEBP or GIF, max 5 MB), \`specs\` = a JSON string, all other fields as text. Answers give \`image\` as a **full link** (\`http://<server>/uploads/items/1731.jpg\`) — show it as-is. Plain JSON still works: \`image\` may then be a data URL (\`data:image/jpeg;base64,…\`), which is saved as a file.${writes('inventoryAdd')}`,
           requestBody: { required: true, content: { 'multipart/form-data': { schema: ITEM_FORM }, 'application/json': { schema: ref('ItemInput') } } },
           responses: created(ref('Item')),
         },
@@ -138,25 +138,21 @@ export function buildSpec(serverUrl = '/') {
       '/api/items/{id}': {
         get: { tags: ['Inventory'], summary: 'One item and who currently holds it', parameters: [idParam()], responses: ok({ type: 'object', properties: { item: ref('Item'), holders: arr(ref('Assignment')) } }) },
         put: {
-          tags: ['Inventory'], summary: 'Edit an item', description: `Total quantity cannot go below what is currently assigned.${writes('inventory')}`,
+          tags: ['Inventory'], summary: 'Edit an item', description: `Total quantity cannot go below what is currently assigned.${writes('inventoryEdit')}`,
           parameters: [idParam()], requestBody: { required: true, content: { 'multipart/form-data': { schema: ITEM_FORM }, 'application/json': { schema: ref('ItemInput') } } }, responses: ok(ref('Item')),
         },
       },
       '/api/items/{id}/status': {
         patch: {
           tags: ['Inventory'], summary: 'Mark an item Active or Inactive (inventory is never deleted)',
-          description: `Inactive items keep their stock and history but cannot be assigned until made Active again. \`DELETE /api/items/:id\` is not available (405).${writes('inventory')}`,
+          description: `Inactive items keep their stock and history but cannot be assigned until made Active again. \`DELETE /api/items/:id\` is not available (405).${writes('inventoryEdit')}`,
           parameters: [idParam()],
           requestBody: body({ type: 'object', required: ['status'], properties: { status: { type: 'string', enum: ['Active', 'Inactive'], example: 'Inactive' } } }),
           responses: ok(ref('Item')),
         },
       },
       '/api/items/{id}/stock': {
-        post: {
-          tags: ['Inventory'], summary: 'Add stock to an existing item', description: writes('inventory'), parameters: [idParam()],
-          requestBody: body({ type: 'object', required: ['quantity'], properties: { quantity: { type: 'integer', minimum: 1 }, notes: { type: 'string', example: 'PO-2291 new purchase' } } }),
-          responses: ok(ref('Item')),
-        },
+        post: { tags: ['Inventory'], deprecated: true, summary: 'Disabled: register a new serialised asset instead', parameters: [idParam()], responses: { '410': { description: 'Stock additions disabled' } } },
       },
 
       // ---------------- Categories ----------------
@@ -232,12 +228,12 @@ export function buildSpec(serverUrl = '/') {
           description: 'Build the Add Item form from this: Category dropdown = `name`, Sub-category = `subCategories`, Brand = `brands`, then one input per entry in `fields` (only those whose `appliesTo` is empty or contains the chosen sub-category). Save the answers in the item\'s `specs` using each field\'s `key`.',
           responses: ok(arr(ref('Category'))),
         },
-        post: { tags: ['Categories'], summary: 'Add a category', description: writes('inventory'), requestBody: body(ref('CategoryInput')), responses: created(ref('Category')) },
+        post: { tags: ['Categories'], summary: 'Add a category', description: writes('inventoryAdd'), requestBody: body(ref('CategoryInput')), responses: created(ref('Category')) },
       },
       '/api/categories/{id}': {
         get: { tags: ['Categories'], summary: 'One category', parameters: [idParam()], responses: ok(ref('Category')) },
-        put: { tags: ['Categories'], summary: 'Edit a category', description: `Renaming also renames the category on its items.${writes('inventory')}`, parameters: [idParam()], requestBody: body(ref('CategoryInput')), responses: ok(ref('Category')) },
-        delete: { tags: ['Categories'], summary: 'Delete a category (to Recycle Bin)', description: `Refused while items use it.${writes('inventory')} Also needs \`delete\`.`, parameters: [idParam()], responses: ok(OkTrue) },
+        put: { tags: ['Categories'], summary: 'Edit a category', description: `Renaming also renames the category on its items.${writes('inventoryEdit')}`, parameters: [idParam()], requestBody: body(ref('CategoryInput')), responses: ok(ref('Category')) },
+        delete: { tags: ['Categories'], summary: 'Delete a category (to Recycle Bin)', description: `Refused while items use it.${writes('inventoryEdit')} Also needs \`delete\`.`, parameters: [idParam()], responses: ok(OkTrue) },
       },
 
       // ---------------- Employees ----------------
@@ -247,7 +243,7 @@ export function buildSpec(serverUrl = '/') {
           parameters: [q('search', 'Employee ID or name'), q('department', 'Department id'), q('status', 'Active or Inactive')],
           responses: ok(arr(ref('Employee'))),
         },
-        post: { tags: ['Employees'], summary: 'Add an employee', description: `employeeId is generated (EMP-00001…) when left out.${writes('employees')}`, requestBody: body(ref('EmployeeInput')), responses: created(ref('Employee')) },
+        post: { tags: ['Employees'], summary: 'Add an employee', description: `employeeId is generated (EMP-00001…) when left out. Administrator only.`, requestBody: body(ref('EmployeeInput')), responses: created(ref('Employee')) },
       },
       '/api/employees/next-id': { get: { tags: ['Employees'], summary: 'Next free Employee ID', responses: ok({ type: 'object', properties: { employeeId: { type: 'string', example: 'EMP-00130' } } }) } },
       '/api/employees/{id}': {
@@ -256,18 +252,18 @@ export function buildSpec(serverUrl = '/') {
           parameters: [idParam('id', 'Mongo id **or** Employee ID such as EMP-00125')],
           responses: ok({ type: 'object', properties: { employee: ref('Employee'), assignments: arr(ref('Assignment')), history: arr(ref('Activity')) } }),
         },
-        put: { tags: ['Employees'], summary: 'Edit an employee', description: writes('employees'), parameters: [idParam()], requestBody: body(ref('EmployeeInput')), responses: ok(ref('Employee')) },
-        delete: { tags: ['Employees'], summary: 'Delete an employee (to Recycle Bin)', description: `Refused while they still hold items.${writes('employees')} Also needs \`delete\`.`, parameters: [idParam()], responses: ok(OkTrue) },
+        put: { tags: ['Employees'], summary: 'Edit an employee', description: 'Administrator only.', parameters: [idParam()], requestBody: body(ref('EmployeeInput')), responses: ok(ref('Employee')) },
+        delete: { tags: ['Employees'], summary: 'Delete an employee (to Recycle Bin)', description: `Refused while they still hold items. Administrator only. Also needs \`delete\`.`, parameters: [idParam()], responses: ok(OkTrue) },
       },
 
       // ---------------- Departments ----------------
       '/api/departments': {
         get: { tags: ['Departments'], summary: 'List departments (with employeeCount and assignedItems)', responses: ok(arr(ref('Department'))) },
-        post: { tags: ['Departments'], summary: 'Add a department', description: writes('departments'), requestBody: body(ref('DepartmentInput')), responses: created(ref('Department')) },
+        post: { tags: ['Departments'], summary: 'Add a department', description: 'Administrator only.', requestBody: body(ref('DepartmentInput')), responses: created(ref('Department')) },
       },
       '/api/departments/{id}': {
-        put: { tags: ['Departments'], summary: 'Edit a department', description: writes('departments'), parameters: [idParam()], requestBody: body(ref('DepartmentInput')), responses: ok(ref('Department')) },
-        delete: { tags: ['Departments'], summary: 'Delete a department (to Recycle Bin)', description: `Refused while it has employees.${writes('departments')} Also needs \`delete\`.`, parameters: [idParam()], responses: ok(OkTrue) },
+        put: { tags: ['Departments'], summary: 'Edit a department', description: 'Administrator only.', parameters: [idParam()], requestBody: body(ref('DepartmentInput')), responses: ok(ref('Department')) },
+        delete: { tags: ['Departments'], summary: 'Delete a department (to Recycle Bin)', description: `Refused while it has employees. Administrator only. Also needs \`delete\`.`, parameters: [idParam()], responses: ok(OkTrue) },
       },
 
       // ---------------- Assignments ----------------
@@ -279,7 +275,7 @@ export function buildSpec(serverUrl = '/') {
         },
         post: {
           tags: ['Assignments'], summary: 'Assign an item to an employee',
-          description: `Either pass \`employeeId\` (existing employee's Mongo id) **or** \`departmentId\` + \`employeeCode\` (+ \`employeeName\` when the code is new — the employee is then created).${writes('assignments')}`,
+          description: `Either pass \`employeeId\` (existing employee's Mongo id) **or** \`departmentId\` + \`employeeCode\` (+ \`employeeName\` when the code is new — only an Administrator can create that employee).${writes('assignments')}`,
           requestBody: body(ref('AssignInput')),
           responses: created({ type: 'object', properties: { assignment: ref('Assignment'), item: ref('Item'), employee: ref('Employee'), employeeCreated: { type: 'boolean' } } }),
         },
@@ -303,7 +299,7 @@ export function buildSpec(serverUrl = '/') {
       '/api/assignments/{id}/reassign': {
         post: {
           tags: ['Assignments'], summary: 'Reassign — move an item straight to another employee',
-          description: `Takes \`quantity\` (default: everything the current employee holds) back from the current holder and gives it to the new employee in one step. Total stock doesn't change; history shows "Reassigned from / to". Send \`employeeId\` (existing employee) **or** \`employeeCode\` + \`departmentId\` (+ \`employeeName\` for a new ID). Inactive items can't be reassigned.${writes('assignments')}`,
+          description: `Takes \`quantity\` (default: everything the current employee holds) back from the current holder and gives it to the new employee in one step. Total stock doesn't change; history shows "Reassigned from / to". Send \`employeeId\` (existing employee) **or** \`employeeCode\` + \`departmentId\` (+ \`employeeName\` for a new ID, Administrator only). Inactive items can't be reassigned.${writes('assignments')}`,
           parameters: [idParam()],
           requestBody: body({ type: 'object', properties: {
             employeeId: { type: 'string', example: '6650f1c2a9e4b1d3c8f0a333' },
@@ -324,10 +320,10 @@ export function buildSpec(serverUrl = '/') {
       '/api/items/import': {
         post: {
           tags: ['Inventory'], summary: 'Import items from Excel / CSV rows',
-          description: `The app reads the file and sends its rows. Send \`dryRun: true\` first to check (nothing saved), then the same rows without it to save. Category, sub-category, brand and spec values must match your categories (case does not matter). Each row comes back as created / updated / skipped / error with the reason.${writes('inventory')}`,
+          description: `The app reads the file and sends its rows. Send \`dryRun: true\` first to check (nothing saved), then the same rows without it to save. Category, sub-category, brand and spec values must match your categories (case does not matter). Each row comes back as created / updated / skipped / error with the reason.${writes('inventoryAdd')}`,
           requestBody: body({ type: 'object', required: ['rows'], properties: {
-            rows: arr({ type: 'object', properties: { row: { type: 'integer', example: 2, description: 'Row number in the sheet (for messages)' }, name: { type: 'string', example: 'HP ProBook 450' }, category: { type: 'string', example: 'System' }, subCategory: { type: 'string', example: 'Laptop' }, brand: { type: 'string', example: 'HP' }, model: { type: 'string' }, totalQuantity: { type: 'integer', example: 5 }, unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number', example: 55000 }, vendor: { type: 'string' }, purchaseDate: { type: 'string', example: '18-11-2026' }, warrantyUntil: { type: 'string', example: '17-11-2029' }, description: { type: 'string' }, specs: { type: 'object', additionalProperties: { type: 'string' }, example: { RAM: '16 GB' }, description: 'Field label (or key) → value' } } }),
-            duplicates: { type: 'string', enum: ['skip', 'addStock'], description: 'Same name already in inventory: skip it, or add the quantity to it' },
+            rows: arr({ type: 'object', properties: { row: { type: 'integer', example: 2, description: 'Row number in the sheet (for messages)' }, name: { type: 'string', example: 'HP ProBook 450' }, category: { type: 'string', example: 'System' }, subCategory: { type: 'string', example: 'Laptop' }, brand: { type: 'string', example: 'HP' }, model: { type: 'string' }, serialNumber: { type: 'string', example: 'HP-SN-001' }, totalQuantity: { type: 'integer', enum: [1] }, unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number', example: 55000 }, vendor: { type: 'string' }, purchaseDate: { type: 'string', example: '18-11-2026' }, warrantyUntil: { type: 'string', example: '17-11-2029' }, description: { type: 'string' }, specs: { type: 'object', additionalProperties: { type: 'string' }, example: { RAM: '16 GB' }, description: 'Field label (or key) → value' } } }),
+            duplicates: { type: 'string', enum: ['skip'], description: 'Skip existing serial numbers' },
             dryRun: { type: 'boolean', example: true },
           } }),
           responses: ok({ type: 'object', properties: { dryRun: { type: 'boolean' }, total: { type: 'integer' }, created: { type: 'integer' }, updated: { type: 'integer' }, skipped: { type: 'integer' }, failed: { type: 'integer' }, results: arr({ type: 'object', properties: { row: { type: 'integer' }, name: { type: 'string' }, status: { type: 'string', enum: ['created', 'updated', 'skipped', 'error'] }, message: { type: 'string' } } }) } }),
@@ -336,7 +332,7 @@ export function buildSpec(serverUrl = '/') {
       '/api/categories/import': {
         post: {
           tags: ['Categories'], summary: 'Import categories from Excel / CSV rows',
-          description: `Fields text: \`Label: option | option\` = dropdown, \`Label\` = text box, \`Label [Sub1, Sub2]: …\` = only for those sub-categories; separate fields with \`;\`. Send \`dryRun: true\` first to check.${writes('inventory')}`,
+          description: `Fields text: \`Label: option | option\` = dropdown, \`Label\` = text box, \`Label [Sub1, Sub2]: …\` = only for those sub-categories; separate fields with \`;\`. Send \`dryRun: true\` first to check. Merging existing categories also needs inventoryEdit.${writes('inventoryAdd')}`,
           requestBody: body({ type: 'object', required: ['rows'], properties: {
             rows: arr({ type: 'object', properties: { row: { type: 'integer', example: 2 }, name: { type: 'string', example: 'Camera' }, icon: { type: 'string', example: 'Other' }, subCategories: { type: 'string', example: 'CCTV, Webcam' }, brands: { type: 'string', example: 'Hikvision, Logitech' }, fields: { type: 'string', example: 'Resolution: 1080p | 4K; Night vision [CCTV]: Yes | No' } } }),
             duplicates: { type: 'string', enum: ['skip', 'merge'], description: 'Existing name: skip, or add the new sub-categories, brands and fields to it' },
@@ -351,7 +347,7 @@ export function buildSpec(serverUrl = '/') {
         get: { tags: ['CRM'], summary: 'Is the CRM link on? Last sync time, result and error', responses: ok({ type: 'object', properties: { enabled: { type: 'boolean' }, running: { type: 'boolean' }, lastRun: { type: 'string', format: 'date-time' }, lastOk: { type: 'string', format: 'date-time' }, lastError: { type: 'string' }, counts: { type: 'object', example: { crmEmployees: 120, added: 3, updated: 117, deactivatedLocal: 0, departments: 9 } } } }) },
       },
       '/api/crm/sync': {
-        post: { tags: ['CRM'], summary: 'Sync employees & departments from the CRM now (Employees permission)', responses: ok({ type: 'object', properties: { ok: { type: 'boolean' }, counts: { type: 'object' }, lastOk: { type: 'string', format: 'date-time' } } }) },
+        post: { tags: ['CRM'], summary: 'Sync employees & departments from the CRM now (Administrator only)', responses: ok({ type: 'object', properties: { ok: { type: 'boolean' }, counts: { type: 'object' }, lastOk: { type: 'string', format: 'date-time' } } }) },
       },
       '/api/crm/preview': {
         get: { tags: ['CRM'], summary: 'Admin: first 3 raw CRM records and how they are read (check the field mapping)', responses: ok({ type: 'object' }) },
@@ -401,7 +397,7 @@ export function buildSpec(serverUrl = '/') {
       '/api/repairs/report': {
         post: {
           tags: ['Repairs'], summary: 'Report damage or loss',
-          description: `Send **assignmentId** when an employee has the item (it is taken back from them now), or **itemId** for office stock.${writes('inventory')}`,
+          description: `Send **assignmentId** when an employee has the item (it is taken back from them now), or **itemId** for office stock.${writes('inventoryEdit')}`,
           requestBody: body({ type: 'object', required: ['quantity'], properties: { assignmentId: { type: 'string' }, itemId: { type: 'string' }, quantity: { type: 'integer', minimum: 1 }, lost: { type: 'boolean', description: 'true = lost (written off) instead of damaged' }, date: { type: 'string', format: 'date' }, damageType: { type: 'string', enum: ['Screen broken', 'Body damage', "Won't turn on", 'Keys / ports', 'Water damage', 'Software'] }, description: { type: 'string', example: 'Crack on bottom-left corner' }, responsible: { type: 'string', enum: ['Normal wear', 'Employee'] }, photo: { type: 'string', description: 'Damage photo (required for Damaged). Either send multipart/form-data with the file in field `photo`, or JSON with a data URL (data:image/jpeg;base64,…). Max 5 MB, JPG/PNG/WEBP/GIF. Answers give it back as a full link.' } } }),
           responses: created(ref('Repair')),
         },
@@ -411,14 +407,14 @@ export function buildSpec(serverUrl = '/') {
       },
       '/api/repairs/{id}/send': {
         post: {
-          tags: ['Repairs'], summary: 'Send a Damaged item to repair → In repair', description: writes('inventory'), parameters: [idParam()],
+          tags: ['Repairs'], summary: 'Send a Damaged item to repair → In repair', description: writes('inventoryEdit'), parameters: [idParam()],
           requestBody: body({ type: 'object', properties: { by: { type: 'string', enum: ['Outside vendor', 'In-house IT', 'Brand service centre (warranty)'] }, vendor: { type: 'string', example: 'Sharma Computers', description: 'Required' }, contact: { type: 'string' }, jobNo: { type: 'string' }, sentAt: { type: 'string', format: 'date' }, expectedAt: { type: 'string', format: 'date' }, estimatedCost: { type: 'number', example: 3500, description: 'Required' }, notes: { type: 'string' } }, required: ['vendor', 'estimatedCost'] }),
           responses: ok(ref('Repair')),
         },
       },
       '/api/repairs/{id}/result': {
         post: {
-          tags: ['Repairs'], summary: 'Result: Repaired (back in stock), Not repaired (back to Damaged) or Scrapped (written off)', description: `Works from Damaged or In repair.${writes('inventory')}`, parameters: [idParam()],
+          tags: ['Repairs'], summary: 'Result: Repaired (back in stock), Not repaired (back to Damaged) or Scrapped (written off)', description: `Works from Damaged or In repair.${writes('inventoryEdit')}`, parameters: [idParam()],
           requestBody: body({ type: 'object', required: ['outcome'], properties: { outcome: { type: 'string', enum: ['Repaired', 'Not repaired', 'Scrapped'], description: 'Not repaired = came back unfixed → status goes back to Damaged' }, date: { type: 'string', format: 'date' }, finalCost: { type: 'number', example: 3200 }, notes: { type: 'string' } } }),
           responses: ok(ref('Repair')),
         },
@@ -573,7 +569,7 @@ export function buildSpec(serverUrl = '/') {
           properties: {
             _id: { type: 'string' }, name: { type: 'string', example: 'Dell Latitude 5550' },
             category: { type: 'string', example: 'System' }, subCategory: { type: 'string', example: 'Laptop' },
-            brand: { type: 'string', example: 'Dell' }, model: { type: 'string', example: 'Latitude 5550' },
+            serialNumber: { type: 'string', example: 'DELL-SN-001' }, brand: { type: 'string', example: 'Dell' }, model: { type: 'string', example: 'Latitude 5550' },
             specs: { type: 'object', additionalProperties: { type: 'string' }, example: { processor: 'Intel Core i5', ram: '16 GB', storage: '512 GB SSD' } },
             totalQuantity: { type: 'integer', example: 125 }, assignedQuantity: { type: 'integer', example: 82 }, availableQuantity: { type: 'integer', example: 43 },
             unit: { type: 'string', example: 'pcs' }, unitPrice: { type: 'number' }, vendor: { type: 'string' },
@@ -596,10 +592,10 @@ export function buildSpec(serverUrl = '/') {
           },
         },
         ItemInput: {
-          type: 'object', required: ['name', 'category', 'totalQuantity', 'unitPrice'],
+          type: 'object', required: ['name', 'category', 'serialNumber', 'unitPrice'],
           properties: {
-            name: { type: 'string' }, category: { type: 'string' }, subCategory: { type: 'string' }, brand: { type: 'string' }, model: { type: 'string' },
-            specs: { type: 'object', additionalProperties: { type: 'string' } }, totalQuantity: { type: 'integer', minimum: 0 }, unit: { type: 'string' },
+            name: { type: 'string' }, category: { type: 'string' }, subCategory: { type: 'string' }, serialNumber: { type: 'string' }, brand: { type: 'string' }, model: { type: 'string' },
+            specs: { type: 'object', additionalProperties: { type: 'string' } }, totalQuantity: { type: 'integer', enum: [1], default: 1 }, unit: { type: 'string' },
             unitPrice: { type: 'number' }, vendor: { type: 'string' }, purchaseDate: { type: 'string', format: 'date' }, warrantyUntil: { type: 'string', format: 'date' },
             description: { type: 'string' }, image: { type: 'string' },
           },
@@ -667,7 +663,7 @@ export function buildSpec(serverUrl = '/') {
           properties: {
             name: { type: 'string' }, email: { type: 'string' }, password: { type: 'string', minLength: 6 }, role: { type: 'string', enum: ['Admin', 'Staff'] },
             status: { type: 'string', enum: ['Active', 'Inactive'] }, phone: { type: 'string' }, designation: { type: 'string' },
-            permissions: { ...arr({ type: 'string', enum: ['inventory', 'departments', 'employees', 'assignments', 'delete', 'notifications', 'recycleBin', 'users'] }) },
+            permissions: { ...arr({ type: 'string', enum: ['inventoryAdd', 'inventoryEdit', 'assignments', 'delete', 'notifications', 'recycleBin', 'subscriptionsView', 'subscriptionsAdd'] }) },
           },
         },
         Notification: {

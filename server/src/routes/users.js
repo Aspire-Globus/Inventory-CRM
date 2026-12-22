@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { canAssignRole } from '../services/userRoles.js';
 import { listVisibleLoginAccounts } from '../services/userReadAccess.js';
 import { requireAdmin } from '../middleware/auth.js';
+import { normalizePermissions } from '../services/inventoryPermissions.js';
 import User, { PERMISSIONS, ALL_PERMISSIONS } from '../models/User.js';
 import { asyncHandler, HttpError, pageParams, paged, pageArray } from '../utils/http.js';
 import { diff, moveToTrash, notify } from '../services/audit.js';
@@ -15,7 +16,11 @@ const USER_FIELDS = [
   ['permissions', 'Permissions', (v) => (v?.length ? v.join(', ') : 'None')],
 ];
 
-const cleanPerms = (p) => (Array.isArray(p) ? [...new Set(p.filter((x) => ALL_PERMISSIONS.includes(x) && x !== 'subscriptions' && x !== 'users'))] : undefined);
+const cleanPerms = (p, role) => {
+  if (!Array.isArray(p)) return undefined;
+  const permissions = normalizePermissions(p, ALL_PERMISSIONS.filter(x => x !== 'subscriptions' && x !== 'users'));
+  return permissions.filter(x => x !== 'subscriptionsAdd' || (['Staff','Manager','Admin'].includes(role) && permissions.includes('subscriptionsView')));
+};
 
 // Only an Administrator can create Administrators or change an Administrator's account
 const guardAdminChanges = (req, { targetRole, newRole }) => {
@@ -62,7 +67,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { name, email, password, role, phone, designation, status } = req.body;
     guardAdminChanges(req, { newRole: role });
-    const permissions = cleanPerms(req.body.permissions);
+    const permissions = cleanPerms(req.body.permissions, role || 'Staff');
     if (!password || String(password).length < 6) throw new HttpError(400, 'Password must be at least 6 characters');
     if (role !== undefined && !canAssignRole(role)) throw new HttpError(400, 'Select Administrator, Staff or Manager');
     const scope = await scopeFields(req, role || 'Staff');
@@ -84,7 +89,7 @@ router.put(
     const { name, email, role, status, phone, designation, password } = req.body;
     guardAdminChanges(req, { targetRole: user.role, newRole: role });
     if (role !== undefined && !canAssignRole(role, user.role)) throw new HttpError(400, 'Select Administrator, Staff or Manager');
-    const permissions = cleanPerms(req.body.permissions);
+    const permissions = cleanPerms(req.body.permissions, role || user.role);
     const isSelf = String(user._id) === String(req.user._id);
     const before = user.toObject();
     const scope = await scopeFields(req, role || user.role, user);
