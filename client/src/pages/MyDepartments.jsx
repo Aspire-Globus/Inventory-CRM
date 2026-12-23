@@ -30,7 +30,11 @@ function DepartmentOverview(){
 
   const currentCatalog=catalog?.refresh===refresh?catalog:null;
   const departments=departmentRows(currentCatalog?.data,scoped,user?.departmentIds);
-  const selection=departments.some(d=>String(d._id)===dept)?dept:'';
+  const selection = departments.length === 1
+  ? String(departments[0]._id)
+  : departments.some(d => String(d._id) === dept)
+    ? dept
+    : '';
   const chosen=selection?departments.filter(d=>String(d._id)===selection):departments;
   const ids=chosen.map(d=>String(d._id)).join(',');
   const resultKey=JSON.stringify([refresh,ids]);
@@ -78,7 +82,28 @@ function DepartmentOverview(){
     </div></div>
     {error&&<p className="text-danger" role="alert">{error.message}</p>}
     <div className={tw.cardPad}><div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-3 items-end">
-      <Field label="Department"><SearchSelect value={selection} onChange={v=>{change(setDept,v);setCategory('')}} options={[{value:'',label:'All Departments'},...departments.map(d=>({value:String(d._id),label:d.name}))]} loading={!currentCatalog}/></Field>
+      <Field label="Department">
+  <SearchSelect
+    value={selection}
+    onChange={v => {
+      change(setDept, v);
+      setCategory('');
+    }}
+    options={[
+      ...(departments.length > 1
+        ? [{ value: '', label: 'All Departments' }]
+        : []),
+
+      ...departments.map(d => ({
+        value: String(d._id),
+        label: d.name
+      }))
+    ]}
+    loading={!currentCatalog}
+    disabled={departments.length === 1}
+    placeholder="Select department..."
+  />
+</Field>
       <Field label="Assignment type"><select value={kind} onChange={e=>change(setKind,e.target.value)}><option>All</option><option value="employee">Employee items</option><option value="department">Department items</option></select></Field>
       <Field label="Status"><select value={status} onChange={e=>change(setStatus,e.target.value)}>{['All','Assigned','Returned','Damaged','Lost','Transferred'].map(s=><option key={s}>{s}</option>)}</select></Field>
       <Field label="Category"><SearchSelect value={category} onChange={v=>change(setCategory,v)} options={[{value:'',label:'All categories'},...categories.map(c=>({value:c,label:c}))]}/></Field>
