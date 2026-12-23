@@ -117,27 +117,29 @@ router.get('/', asyncHandler(async (req, res) => {
 
   res.set('Cache-Control', 'private, no-store');
 
-  const departments =
-    req.user.role === 'Department User'
-      ? await Department.find({
-          _id: {
-            $in: departmentScope(req.user)
-          }
-        }).select('name').lean()
-      : [];
+  const scoped = ['Manager', 'Department User']
+    .includes(req.user.role);
+
+  const departments = scoped
+    ? await Department.find({
+        _id: { $in: departmentScope(req.user) }
+      })
+        .select('name')
+        .lean()
+    : [];
 
   const filter = subscriptionScope(
     req.user,
     departments.map(d => d.name)
   );
 
-  res.json(
-    await Subscription.find(filter)
-      .sort({ name: 1, createdAt: -1 })
-      .lean()
-  );
-}));
+  const subscriptions = await Subscription.find(filter)
+    .sort({ name: 1, createdAt: -1 })
+    .lean();
 
+  res.json(subscriptions);
+
+}));
 
 // Subscription department options
 
