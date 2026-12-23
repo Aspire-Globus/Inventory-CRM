@@ -3,6 +3,8 @@ import Department from '../models/Department.js';
 import Employee from '../models/Employee.js';
 import Assignment from '../models/Assignment.js';
 import DepartmentAssignment from '../models/DepartmentAssignment.js';
+import Repair from '../models/Repair.js';
+import {departmentInventoryHistory} from '../services/departmentInventoryHistory.js';
 import {isScoped,departmentScope,canViewDepartment} from '../services/ticketAccess.js';
 import {asyncHandler,HttpError} from '../utils/http.js';
 import mongoose from 'mongoose';
@@ -28,5 +30,19 @@ export async function departmentAssets(user,id) {
   ]};
 }
 router.get('/',asyncHandler(async(req,res)=>res.json(await allowedDepartments(req.user))));
-router.get('/:id',asyncHandler(async(req,res)=>res.json(await departmentAssets(req.user,req.params.id))));
+router.get('/:id',asyncHandler(async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const data=await departmentAssets(req.user,req.params.id);
+  // Preserve the active assets response used by tickets. History is supplemental.
+  if(isScoped(req.user)) {
+    const department=data.department._id;
+    const [assignments,departmentAssignments,repairs]=await Promise.all([
+      Assignment.find({department}).select('department itemName category employeeName serialNumber serialNumbers issueDate returns.quantity returns.returnDate returns.condition returns.transfer.assignment returns.transfer.employee returns._id').lean(),
+      DepartmentAssignment.find({department,status:{$ne:'Assigned'}}).select('department itemName assignedItemName category serialNumber quantity issueDate location status closedAt updatedAt repair').lean(),
+      Repair.find({department}).select('department assignment employee employeeName itemName category quantity reportedAt status responsible damageType').lean()
+    ]);
+    data.history=departmentInventoryHistory(department,assignments,departmentAssignments,repairs);
+  }
+  res.json(data);
+}));
 export default router;
