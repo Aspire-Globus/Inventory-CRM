@@ -51,8 +51,8 @@ function DepartmentOverview(){
   const current=ids&&result?.key===resultKey?result:null;
   const busy=!currentCatalog||Boolean(ids&&!current);
   const error=currentCatalog?.error||current?.error;
-  const {employeeCount,rows}=combineDepartmentAssets(current?.data,chosen);
-  const counts=overviewCounts(rows);
+  const {employeeCount,rows,summary}=combineDepartmentAssets(current?.data,chosen);
+  const counts=overviewCounts(rows,summary);
   const categories=[...new Set(rows.map(r=>r.category).filter(Boolean))].sort();
   const filtered=filterOverviewRows(rows,{status,kind,category,search});
   const pg=usePagination(filtered,25);

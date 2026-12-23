@@ -5,6 +5,7 @@ import Assignment from '../models/Assignment.js';
 import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import Repair from '../models/Repair.js';
 import {departmentInventoryHistory} from '../services/departmentInventoryHistory.js';
+import {currentEmployeeAsset,currentDepartmentAsset,departmentInventorySummary} from '../services/departmentInventorySummary.js';
 import {isScoped,departmentScope,canViewDepartment} from '../services/ticketAccess.js';
 import {asyncHandler,HttpError} from '../utils/http.js';
 import mongoose from 'mongoose';
@@ -20,13 +21,13 @@ export async function departmentAssets(user,id) {
   const employees=await Employee.find({department:id}).select('name employeeId status').sort('name').lean();
   // Use current CRM department membership, not stale historical assignment department snapshots.
   const [ea,da]=await Promise.all([
-    Assignment.find({employee:{$in:employees.map(e=>e._id)},status:{$in:['Assigned','Partially Returned']}}).select('itemName category employee employeeName employeeCode serialNumber serialNumbers quantity returnedQuantity issueDate').lean(),
+    Assignment.find({employee:{$in:employees.map(e=>e._id)},status:{$in:['Assigned','Partially Returned']}}).select('itemName category employee employeeName employeeCode serialNumber serialNumbers quantity returnedQuantity issueDate status').lean(),
     DepartmentAssignment.find({department:id,status:'Assigned'}).select('itemName assignedItemName category serialNumber quantity issueDate location').lean()
   ]);
   const names=new Map(employees.map(e=>[String(e._id),e.name]));
   return {department:dept, employees, assets:[
-    ...ea.filter(a=>a.quantity>a.returnedQuantity).map(a=>({...a,employeeName:names.get(String(a.employee)),serialNumber:assignedSerialLabel(a),quantity:a.quantity-a.returnedQuantity,kind:'employee'})),
-    ...da.map(a=>({...a,itemName:a.assignedItemName||a.itemName,kind:'department'}))
+    ...ea.map(a=>currentEmployeeAsset(a,names.get(String(a.employee)),assignedSerialLabel(a))).filter(Boolean),
+    ...da.map(currentDepartmentAsset).filter(Boolean)
   ]};
 }
 router.get('/',asyncHandler(async(req,res)=>res.json(await allowedDepartments(req.user))));
@@ -34,7 +35,7 @@ router.get('/:id',asyncHandler(async(req,res)=>{
   res.set('Cache-Control','private, no-store');
   const data=await departmentAssets(req.user,req.params.id);
   // Preserve the active assets response used by tickets. History is supplemental.
-  if(isScoped(req.user)) {
+  if(isScoped(req.user)||req.user.role==='Admin') {
     const department=data.department._id;
     const [assignments,departmentAssignments,repairs]=await Promise.all([
       Assignment.find({department}).select('department itemName category employeeName serialNumber serialNumbers issueDate returns.quantity returns.returnDate returns.condition returns.transfer.assignment returns.transfer.employee returns._id').lean(),
@@ -42,6 +43,7 @@ router.get('/:id',asyncHandler(async(req,res)=>{
       Repair.find({department}).select('department assignment employee employeeName itemName category quantity reportedAt status responsible damageType').lean()
     ]);
     data.history=departmentInventoryHistory(department,assignments,departmentAssignments,repairs);
+    data.summary=departmentInventorySummary(data);
   }
   res.json(data);
 }));
