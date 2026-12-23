@@ -534,22 +534,20 @@ function UserForm({
                   onChange={() => togglePerm(p)}
                 />
 
-                <span>
-
-                  {p === 'subscriptionsView' &&
-                    form.role === 'Department User'
-
-                    ? 'View subscriptions (assigned departments)'
-
-                    : p === 'subscriptionsAdd' &&
-                      form.role === 'Manager'
-
-                      ? 'Add subscriptions (assigned departments)'
-
-                      : PERMISSION_LABELS[p]
-                  }
-
-                </span>
+             <span>
+              {p === 'subscriptionsView' &&
+              ['Manager', 'Department User'].includes(form.role)
+            
+                ? 'View subscriptions (assigned departments)'
+            
+                : p === 'subscriptionsAdd' &&
+                  form.role === 'Manager'
+            
+                  ? 'Add subscriptions (assigned departments)'
+            
+                  : PERMISSION_LABELS[p]
+              }
+            </span>
 
               </label>
 
