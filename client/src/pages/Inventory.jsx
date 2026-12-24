@@ -53,9 +53,16 @@ function Pick({ value, options, onChange, placeholder = 'Select…', required, d
 
 const toDateInput = (d) => (d ? String(d).slice(0, 10) : '');
 
-export function ItemForm({ initial, onSaved, onCancel }) {
+export function ItemForm({ initial, selectedRow, onSaved, onCancel }) {
   const toast = useToast();
   const editing = Boolean(initial?._id);
+  const shared = editing && Number(initial.totalQuantity) > 1;
+  const serialLocked = editing && (
+    Boolean(initial.serialNumber) ||
+    initial.totalQuantity !== 1 ||
+    Number(initial.assignedQuantity || 0) > 0 ||
+    Number(initial.outOfServiceQuantity || 0) > 0
+  );
   const [imageFile, setImageFile] = useState(null); // new picture chosen (sent as a file)
   const [form, setForm] = useState({
     category: initial?.category || '',
@@ -79,7 +86,18 @@ export function ItemForm({ initial, onSaved, onCancel }) {
   const cats = useCategories();
   const cfg = cats.byName(form.category) || { subCategories: [], brands: [], fields: [] };
   // Spec fields for this category; fields marked "Show for" appear only for those sub-categories
-  const specFields = cats.fieldsFor(form.category, form.subCategory);
+  const configuredFields = cats.fieldsFor(form.category, form.subCategory);
+  // Keep existing specifications even if a category field was renamed/removed.
+  const sameType = editing && form.category === initial.category && form.subCategory === (initial.subCategory || '');
+  const knownFields = new Set(configuredFields.map(f => f.key));
+  const legacyFields = sameType ? Object.keys(initial.specs || {})
+    .filter(key => !knownFields.has(key))
+    .map(key => ({
+      key,
+      label: initial.specDetails?.find(f => f.key === key)?.label || key,
+      type: 'text'
+    })) : [];
+  const specFields = [...configuredFields, ...legacyFields];
   const update = (patch) => setForm((f) => ({ ...f, ...patch }));
   const set = (k) => (e) => update({ [k]: e.target.value });
   const setSpec = (k, v) => setForm((f) => ({ ...f, specs: { ...f.specs, [k]: v } }));
@@ -88,12 +106,16 @@ export function ItemForm({ initial, onSaved, onCancel }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (shared && !window.confirm(
+      'Save these shared details for all ' + initial.totalQuantity + ' units of this inventory record?'
+    )) return;
     setSaving(true);
     try {
       // Only send specs that belong to the chosen category / sub-category and have a value
       const specs = Object.fromEntries(specFields.map((f) => [f.key, form.specs[f.key]]).filter(([, v]) => v !== undefined && v !== ''));
       const body = { ...form, specs, totalQuantity: Number(form.totalQuantity) };
-      if (editing && !form.serialNumber.trim()) delete body.serialNumber;
+      // Never send a projected assignment serial or revalidate an unchanged legacy serial.
+      if (editing && (serialLocked || !form.serialNumber.trim() || form.serialNumber === initial.serialNumber)) delete body.serialNumber;
       const payload = toFormData(body, imageFile, editing && !form.image && !!initial.image);
       const saved = editing ? await api.updateItem(initial._id, payload) : await api.createItem(payload);
       toast(editing ? 'Item updated' : 'Item added to inventory');
@@ -107,6 +129,19 @@ export function ItemForm({ initial, onSaved, onCancel }) {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4 !gap-[18px]">
+      {selectedRow?.holderName && (
+        <div className="rounded-xl border border-line bg-paper p-3 text-sm">
+          <strong>Assigned to:</strong> {selectedRow.holderName}
+          {selectedRow.holderCode && <> · {selectedRow.holderCode}</>}
+          {selectedRow.departmentName && <> · {selectedRow.departmentName}</>}
+        </div>
+      )}
+      {shared && (
+        <div className="rounded-xl border border-line bg-paper p-3 text-sm">
+          This is a shared inventory record for {initial.totalQuantity} units.
+          Saving these details updates every unit linked to this record. Individual serials and assignments will not change.
+        </div>
+      )}
       {/* 1. What is it */}
       <div className="flex flex-col gap-3.5 p-4 border border-line rounded-xl [&_h4]:m-0 [&_h4]:flex [&_h4]:items-center [&_h4]:gap-2 [&_h4]:text-sm [&_h4]:font-semibold">
         <h4><span className="grid place-items-center w-[22px] h-[22px] rounded-full bg-brand text-white text-xs">1</span> Item Type</h4>
@@ -135,8 +170,8 @@ export function ItemForm({ initial, onSaved, onCancel }) {
               <input value={form.brand} onChange={set('brand')} placeholder="Optional" />
             )}
           </Field>
-          <Field label="Serial Number" required={!editing || !!initial?.serialNumber} hint={editing && !initial?.serialNumber ? 'Legacy item — register only if it is a single available asset.' : 'Unique number for this physical asset.'}>
-            <input value={form.serialNumber} onChange={set('serialNumber')} required={!editing || !!initial?.serialNumber} readOnly={!!initial?.serialNumber || (editing && (initial.totalQuantity !== 1 || initial.assignedQuantity > 0 || initial.outOfServiceQuantity > 0))} maxLength={200} placeholder="Enter unique serial number" />
+          <Field label="Serial Number" required={!editing} hint={serialLocked ? 'Existing serial is read-only; assignment and inventory identity are preserved.' : 'Unique number for this physical asset.'}>
+            <input value={serialLocked ? (selectedRow?.serialNumber || form.serialNumber) : form.serialNumber} onChange={set('serialNumber')} required={!editing} readOnly={serialLocked} maxLength={200} placeholder={serialLocked ? 'Not recorded' : 'Enter unique serial number'} />
           </Field>
           <Field label="Model Number">
             <input value={form.model} onChange={set('model')} placeholder="e.g. Latitude 5550" />
@@ -380,6 +415,17 @@ export default function Inventory() {
       Item: i.name, "Serial Number": i.serialNumber || '', Employee: i.holderName, 'Employee ID': i.holderCode, Department: i.departmentName, Category: i.category, Total: i.totalQuantity, Assigned: i.assignedQuantity, Available: i.availableQuantity, Unit: i.unit,
     })));
 
+  const openInventoryEdit = (row) => {
+    if (!canManage || row.status === 'Inactive' || row.needsReview) return;
+    const item = sourceById.get(row.sourceItemId);
+    if (!item || item.status === 'Inactive') {
+      toast('Inventory record is unavailable. Refresh and try again.', 'error');
+      return;
+    }
+    // The table can have synthetic row IDs. The form always saves the actual item ID.
+    setModal({ type: 'form', item, selectedRow: row });
+  };
+
   const close = () => setModal(null);
   const done = () => { close(); reload(); };
 
@@ -485,6 +531,7 @@ export default function Inventory() {
                     <td>{i.unit}</td>
                     <td>{i.status === 'Inactive' ? <StatusBadge status='Inactive' /> : <span className={i.assetState==='Available'?'text-ok':i.assetState==='Assigned'?'text-brand':'text-warn'}>{i.assetState}</span>}</td>
                     <td className="text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex flex-wrap items-center justify-end gap-2">
                      {i.assetState === 'Assigned' && i.holderCode ? (
                       <Link
                         className={tw.btnSm}
@@ -505,7 +552,7 @@ export default function Inventory() {
                             : [
                                 can('assignments') && i.availableQuantity > 0 && { label: 'Assign to employee', icon: 'arrow', onClick: () => navigate(`/assignments/new?item=${i._id}`) },
                                 canManage && (i.availableQuantity > 0 || i.assignedQuantity > 0) && { label: 'Mark damaged / lost', icon: 'alert', onClick: () => setModal({ type: 'damage', item: i }) },
-                                canManage && { label: 'Edit', icon: 'edit', onClick: () => setModal({ type: 'form', item: sourceById.get(i.sourceItemId) || i }) },
+                                canManage && { label: 'Edit', icon: 'edit', onClick: () => openInventoryEdit(i) },
                                 canManage && (i.assignedQuantity > 0
                                   ? { label: `Mark Inactive (return ${i.assignedQuantity} first)`, icon: 'x', disabled: true, title: 'Still with employees — get it returned before making it Inactive' }
                                   : { label: 'Mark Inactive', icon: 'x', danger: true, onClick: () => setStatusFor([i], 'Inactive') }),
@@ -513,6 +560,14 @@ export default function Inventory() {
                               ]
                         }
                       />}
+                      {canManage && i.status !== 'Inactive' && !i.needsReview &&
+                        (i.legacyGrouped || (i.assetState === 'Assigned' && i.holderCode)) &&
+                        sourceById.has(i.sourceItemId) && (
+                          <button type="button" className={tw.btnSm} onClick={() => openInventoryEdit(i)}>
+                            {i.legacyGrouped ? 'Edit shared' : 'Edit'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -525,9 +580,10 @@ export default function Inventory() {
       </section>
 
       {modal?.type === 'form' && (modal.item ? canManage : canAdd) && (
-        <Modal title={modal.item ? 'Edit Inventory Item' : 'Add Inventory Item'} onClose={close} width={820}>
+        <Modal title={modal.item ? (modal.item.totalQuantity > 1 ? 'Edit Shared Inventory Details' : 'Edit Inventory Item') : 'Add Inventory Item'} onClose={close} width={820}>
           <ItemForm
             initial={modal.item || (modal.category ? { category: modal.category } : undefined)}
+            selectedRow={modal.selectedRow}
             onSaved={done}
             onCancel={close}
           />
