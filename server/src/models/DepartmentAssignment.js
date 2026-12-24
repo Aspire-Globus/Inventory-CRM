@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 // Separate collection: no employee records or fake employee IDs are created.
 const schema = new mongoose.Schema({
   item: { type: mongoose.Schema.Types.ObjectId, ref: 'Item', required: true },
+  archivedItem: { type: mongoose.Schema.Types.Mixed, default: undefined }, // legacy group history
   department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', required: true },
   departmentName: { type: String, required: true },
   itemName: { type: String, required: true },

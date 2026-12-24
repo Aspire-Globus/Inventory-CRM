@@ -253,7 +253,19 @@ router.put(
     if (item.totalQuantity !== 1) throw new HttpError(409, 'Convert this inventory record to individual assets before editing');
     const before = plain(item);
     const report = async (updated) => {
-      if (before.image !== updated.image) removeUpload(before.image); // picture replaced: delete the old file
+      // Split inventory units can initially share an existing uploaded photo.
+      // Retain a copy referenced by other assets or a permanent migration archive.
+      if (before.image && before.image !== updated.image) {
+        try {
+          const stillUsed = await Item.exists({ image: before.image, _id: { $ne: updated._id } });
+          const archived = await mongoose.connection.db.collection('inventory_unit_migrations')
+            .findOne({ 'originalItem.image': before.image }, { projection: { _id: 1 } });
+          if (!stillUsed && !archived) removeUpload(before.image);
+        } catch {
+          // Never remove a file if its references could not be verified.
+          console.warn('[inventory] Retained previous photo: reference check failed');
+        }
+      }
       // Name / category changed: update the copies in assignments, repairs and history
       if (before.name !== updated.name || before.category !== updated.category) await syncItemCopies(updated);
       const changes = diff(before, plain(updated), ITEM_FIELDS);
