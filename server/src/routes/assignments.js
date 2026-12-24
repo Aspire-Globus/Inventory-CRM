@@ -10,8 +10,10 @@ import { assignItem, returnItem, undoLastReturn } from '../services/stock.js';
 import { notify } from '../services/audit.js';
 import { repairPhoto } from '../middleware/upload.js';
 import { crmEnabled, employeeByCode } from '../services/crm.js';
-import { normalizeSerial, ensureSerialAvailable, serialConflict } from '../services/serials.js';
+import { normalizeSerial, assetAssignmentSerial, ensureSerialAvailable, serialConflict } from '../services/serials.js';
 import { fmtDay } from '../utils/http.js';
+import { assetTransaction } from '../services/assetTransaction.js';
+import { currentReturnDate } from '../services/returnDate.js';
 
 const router = Router();
 const withPrice = rows => rows.map(row => { const a = row.toJSON(); const item = a.item ?? a.archivedItem; return { ...a, item: item?._id ?? null, unitPrice: item?.unitPrice ?? null }; });
@@ -95,6 +97,7 @@ router.patch('/:id/serial-number', asyncHandler(async (req, res) => {
   if (a.quantity !== 1 || (a.serialNumbers || []).length > 1) throw new HttpError(409, 'Legacy multi-unit assignment must be reconciled before setting a single serial number');
   const item = await Item.findById(a.item);
   if (!item || item.status === 'Inactive') throw new HttpError(400, 'Item is unavailable or inactive');
+  await assetAssignmentSerial(item, serialNumber);
   await ensureSerialAvailable(serialNumber, a._id);
   const before = a.serialNumber || (a.serialNumbers || []).join(', ');
   let updated;
@@ -116,6 +119,7 @@ router.post(
     if (!employeeId && !employeeCode) throw new HttpError(400, 'Employee ID is required');
     const result = await assignItem({
       itemId, employeeId, employeeCode, employeeName, departmentId, designation, location, quantity, issueDate, notes, serialNumber,
+      allowCreateEmployee: req.user.role === 'Admin',
     });
     const a = result.assignment;
     if (result.merged) {
@@ -164,10 +168,16 @@ router.post(
     const { quantity, returnDate, condition, notes } = req.body;
     if (condition && !['Good', 'Damaged', 'Faulty', 'Lost'].includes(condition)) throw new HttpError(400, 'Condition must be Good, Damaged or Lost');
     if (isDamaged(condition)) details(req.body, { needPhoto: true }); // check damage details (photo required) before anything changes
-    const a = await returnItem({ assignmentId: req.params.id, quantity, returnDate, condition, notes });
-    const r = a.returns[a.returns.length - 1];
-    // Damaged -> Repairs page (not back on the shelf). Lost -> written off.
-    const repair = isDamaged(r.condition) || r.condition === 'Lost' ? await recordFromReturn(a, r, req.body) : null;
+    const { a, r, repair } = await assetTransaction(async session => {
+      const before = await Assignment.findById(req.params.id).session(session);
+      if (!before) throw new HttpError(404, 'Assignment not found');
+      const date = currentReturnDate(returnDate, before.issueDate);
+      const a = await returnItem({ assignmentId: req.params.id, quantity, returnDate: date, condition, notes }, session);
+      const r = a.returns[a.returns.length - 1];
+      const repair = isDamaged(r.condition) || r.condition === 'Lost'
+        ? await recordFromReturn(a, r, req.body, session) : null;
+      return { a, r, repair };
+    });
     await notify(req, {
       action: 'returned', entity: 'Assignment', entityId: a._id, entityName: a.itemName,
       message: `${req.user.name} recorded return of ${r.quantity} × ${a.itemName} from ${a.employeeName} (${a.employeeCode})${r.condition !== 'Good' ? ` — ${r.condition}` : ''}`,
@@ -217,6 +227,7 @@ router.post(
       target = crmEnabled() ? await employeeByCode(code) : await Employee.findOne({ employeeId: code }).populate('department');
       if (!target && crmEnabled()) throw new HttpError(404, `Employee ID ${code} was not found in the CRM`);
       if (!target) {
+        if (req.user.role !== 'Admin') throw new HttpError(403, 'Only administrators can add employees');
         if (!departmentId || !(await Department.exists({ _id: departmentId }))) throw new HttpError(400, 'Department is required for a new Employee ID');
         if (!String(employeeName || '').trim()) throw new HttpError(400, 'Employee name is required for a new Employee ID');
       }
@@ -248,6 +259,7 @@ router.post(
       result = await assignItem({
         itemId: from.item, quantity: qty, serialNumber, issueDate: day, notes: `Reassigned from ${fromLabel}${notes ? ` — ${notes}` : ''}`,
         transferredFrom: { assignment: from._id, employee: from.employee, employeeCode: from.employeeCode, employeeName: from.employeeName, departmentName: from.departmentName },
+        allowCreateEmployee: req.user.role === 'Admin',
         ...(target ? { employeeId: target._id } : { employeeCode, employeeName, departmentId, designation, location }),
       });
     } catch (err) {

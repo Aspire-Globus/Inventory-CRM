@@ -7,14 +7,14 @@ import { useCrm } from '../components/Crm.jsx';
 import { tw } from '../components/tw.js';
 import SearchSelect from '../components/SearchSelect.jsx';
 import { useAuth } from '../auth.jsx';
-import { AddStock, ItemForm } from './Inventory.jsx';
+import { isAvailableAsset } from '../components/availableAssets.mjs';
+import { ItemForm } from './Inventory.jsx';
 import { useCategories } from '../categories.jsx';
 
 import { money } from '../components/assignmentValues.js';
 
 const EMPTY_EMP = { code: '', name: '', designation: '', location: '' };
 
-import ConfigurationForm from '../components/ConfigurationForm.jsx';
 
 export default function AssignPage() {
   const toast = useToast();
@@ -38,33 +38,18 @@ export default function AssignPage() {
   const [itemId, setItemId] = useState(params.get('item') || '');
   const quantity = 1;
   const [serialText, setSerialText] = useState('');
-  useEffect(() => setSerialText(''), [itemId]);
   const [issueDate, setIssueDate] = useState(today());
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState(null);
   const timer = useRef();
   // "+ Add new inventory item" from the Item dropdown: add it to Inventory, then it's chosen here to assign
-  const { can } = useAuth();
-  const canAddItem = can('inventory');
+  const { can, isAdmin } = useAuth();
+  const canAddItem = can('inventoryAdd');
+  const canAddEmployee = isAdmin;
   const cats = useCategories();
   const [addingItem, setAddingItem] = useState(false);
-  const [editingConfig, setEditingConfig] = useState(null);
-  // Add stock to an existing item (out of stock, or found while adding a "new" one), then assign it
-  const [stockItem, setStockItem] = useState(null);
-  const onStockAdded = async (updated) => {
-    setStockItem(null);
-    setAddingItem(false);
-    await reloadItems();
-    setItemId(updated._id);
-
-    setSerialText('');
-  };
-  const pickItem = (id) => {
-    setItemId(id);
-    const picked = items?.find((i) => i._id === id);
-    if (picked && picked.availableQuantity < 1 && canAddItem) setStockItem(picked); // nothing on the shelf: add stock first
-  };
+  const pickItem = (id) => setItemId(id);
   const onItemAdded = async (saved) => {
     setAddingItem(false);
     await reloadItems();
@@ -137,6 +122,10 @@ export default function AssignPage() {
           setLookup({ state: 'mismatch', message: `${value.toUpperCase()} was not found in the CRM. Add the employee in the CRM first, or pick a name from the list.` });
           return;
         }
+        if (!canAddEmployee) {
+          setLookup({ state: 'mismatch', message: 'Employee not found. Ask an administrator to add the employee first.' });
+          return;
+        }
         setLookup({ state: 'new', message: 'New Employee ID — the employee will be created in this department.' });
         return;
       }
@@ -168,12 +157,14 @@ export default function AssignPage() {
     check(value);
   };
 
-  const item = items?.find((i) => i._id === itemId);
+  const item = items?.find((i) => i._id === itemId && isAvailableAsset(i));
+  useEffect(() => { if (items && itemId && !item) setItemId(''); }, [items, itemId, item]);
+  useEffect(() => setSerialText(item?.serialNumber || ''), [itemId, item?.serialNumber]);
   // Item dropdown: active items, in-stock first; name + brand/model + category searchable.
-  // Out-of-stock items can still be picked when you can add stock: picking one opens "Add stock" for it.
+  // Unavailable items cannot be selected.
   // Each option says exactly what it is: Category › Sub-category › Brand, then model / specs, then stock.
   // Items with the same name are told apart by model / specs (or vendor / purchase date if those match too).
-  const activeItems = (items || []).filter((i) => i.status !== 'Inactive');
+  const activeItems = (items || []).filter(isAvailableAsset);
   const nameCount = activeItems.reduce((m, i) => ((m[i.name.toLowerCase()] = (m[i.name.toLowerCase()] || 0) + 1), m), {});
   const itemOptions = activeItems
     .sort((a, b) => (b.availableQuantity > 0) - (a.availableQuantity > 0) || a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
@@ -182,20 +173,19 @@ export default function AssignPage() {
       const detail = [i.model && !i.name.toLowerCase().includes(i.model.toLowerCase()) ? i.model : '', cats.specSummary(i)].filter(Boolean).join(' · ');
       const sameName = nameCount[i.name.toLowerCase()] > 1;
       const tell = sameName && !detail ? [i.vendor, i.purchaseDate && `bought ${fmtDate(i.purchaseDate)}`, !i.vendor && !i.purchaseDate && `added ${fmtDate(i.createdAt)}`].filter(Boolean).join(' · ') : '';
-      const stock = i.availableQuantity > 0 ? `${i.availableQuantity} ${i.unit || 'pcs'} available` : canAddItem ? 'Out of stock — pick to add stock' : 'Out of stock';
       return {
         value: i._id,
         label: detail && sameName ? `${i.name} — ${detail}` : i.name,
-        sub: [kind, !sameName && detail, tell, stock].filter(Boolean).join(' · '),
-        disabled: i.availableQuantity < 1 && !canAddItem,
+        sub: [kind, i.serialNumber, !sameName && detail, tell].filter(Boolean).join(' · '),
       };
     });
-  const tooMany = item && Number(quantity) > item.availableQuantity;
-  const employeeReady = departmentId && emp.code.trim() && emp.name.trim() && (lookup.state === 'found' || lookup.state === 'new');
+  const tooMany = !item;
+  const employeeReady = departmentId && emp.code.trim() && emp.name.trim() && (lookup.state === 'found' || (canAddEmployee && lookup.state === 'new'));
   const department = departments?.find((d) => d._id === departmentId);
 
   const submit = async (e) => {
     e.preventDefault();
+    if (!item) return toast('Select an available asset', 'error');
     if (!employeeReady) return toast('Complete the department and employee details', 'error');
     setSaving(true);
     try {
@@ -260,7 +250,6 @@ export default function AssignPage() {
             <div><dt>Assigned To</dt><dd>{a.employeeName} ({a.employeeCode})</dd></div>
             <div><dt>Department</dt><dd>{a.departmentName}</dd></div>
             <div><dt>Issue Date</dt><dd>{fmtDate(a.issueDate)}</dd></div>
-            <div><dt>Stock left</dt><dd className="text-ok font-semibold">{result.item.availableQuantity} {result.item.unit}</dd></div>
           </dl>
           <div className={tw.formActions}>
             <button className={tw.btnOutline} onClick={reset}>Assign Another</button>
@@ -310,7 +299,7 @@ export default function AssignPage() {
                   <span className="text-xs text-muted">
                     {found ? <span className="text-ok">✓ {found.name} selected — details filled in below</span>
                       : `${deptEmps.length} active employee${deptEmps.length === 1 ? '' : 's'} in ${department?.name || 'this department'}`}
-                    {!crm.enabled && (
+                    {!crm.enabled && canAddEmployee && (
                       <>
                         {' · '}
                         <button type="button" className="border-0 bg-transparent p-0 text-brand font-semibold text-xs underline cursor-pointer" onClick={() => { setManual(true); setFound(null); setEmp(EMPTY_EMP); setLookup({ state: 'idle', message: '' }); }}>
@@ -400,28 +389,20 @@ export default function AssignPage() {
               required
               action={canAddItem ? { label: 'Add new inventory item', onClick: () => setAddingItem(true) } : undefined}
             />
-            {item && canAddItem && item.status !== 'Inactive' && (
+            {item && item.status !== 'Inactive' && (
               <div className="flex flex-col gap-1.5 rounded-lg border border-line p-3 text-xs text-muted">
                 <span>{[item.category, item.subCategory, item.brand, item.model, cats.specSummary(item)].filter(Boolean).join(' · ')}</span>
-                <button type="button" className="self-start border-0 bg-transparent p-0 text-brand font-semibold cursor-pointer hover:underline" onClick={() => setEditingConfig(item)}>Edit Configuration</button>
               </div>
             )}
             {canAddItem && items && (
               <span className="text-[12px] text-muted">
-                {item && item.availableQuantity < 1 && (
-                  <>
-                    <span className="text-danger font-medium">Out of stock</span> —{' '}
-                    <button type="button" className="p-0 border-0 bg-transparent text-brand font-medium cursor-pointer hover:underline" onClick={() => setStockItem(item)}>Add stock</button>
-                    {' · '}
-                  </>
-                )}
                 Not in the list?{' '}
                 <button type="button" className="p-0 border-0 bg-transparent text-brand font-medium cursor-pointer hover:underline" onClick={() => setAddingItem(true)}>Add a new item</button>
               </span>
             )}
             </div>
           </Field>
-          <Field label="Quantity" required hint={item ? `${item.availableQuantity} ${item.unit} available · One unit per serial number` : 'One unit per serial number'}>
+          <Field label="Quantity" required >
             <input
               type="number"
               min="1"
@@ -429,13 +410,13 @@ export default function AssignPage() {
               step="1"
               value={quantity}
               readOnly
-              className={tooMany ? 'invalid' : ''}
+
               required
             />
-            {tooMany && <span className="field-error text-xs text-danger">Exceeds available stock</span>}
+
           </Field>
           <Field label="Serial Number" required>
-            <input type="text" required maxLength={200} value={serialText} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number" />
+            <input type="text" required maxLength={200} value={serialText} readOnly={!!item?.serialNumber} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number" />
           </Field>
           <Field label="Unit Price (₹)">
             <input readOnly value={money(item?.unitPrice)} />
@@ -458,19 +439,9 @@ export default function AssignPage() {
         </form>
       </section>
 
-      {editingConfig && (
-        <Modal title="Edit Item Configuration" width={680} onClose={() => setEditingConfig(null)}>
-          <ConfigurationForm key={editingConfig._id} item={editingConfig} onCancel={() => setEditingConfig(null)} onSaved={async () => { await reloadItems(); setEditingConfig(null); }} />
-        </Modal>
-      )}
-      {addingItem && (
+      {addingItem && canAddItem && (
         <Modal title="Add Inventory Item" onClose={() => setAddingItem(false)} width={820}>
-          <ItemForm existing={items || []} onSaved={onItemAdded} onCancel={() => setAddingItem(false)} onAddStock={(i) => { setAddingItem(false); setStockItem(i); }} />
-        </Modal>
-      )}
-      {stockItem && (
-        <Modal title={`Add Stock — ${stockItem.name}`} onClose={() => setStockItem(null)} width={520}>
-          <AddStock item={stockItem} onDone={onStockAdded} onCancel={() => setStockItem(null)} />
+          <ItemForm onSaved={onItemAdded} onCancel={() => setAddingItem(false)} />
         </Modal>
       )}
     </div>

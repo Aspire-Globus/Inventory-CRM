@@ -1,3 +1,4 @@
+import { useAuth } from '../auth.jsx';
 import { useRef, useState } from 'react';
 import Papa from 'papaparse';
 import readXlsxFile from 'read-excel-file';
@@ -13,6 +14,7 @@ const ITEM_COLS = [
   ['name', 'Item Name', ['item name', 'name', 'item']],
   ['category', 'Category', ['category']],
   ['subCategory', 'Sub-category', ['sub-category', 'subcategory', 'sub category']],
+  ['serialNumber', 'Serial Number', ['serial number', 'serial', 'serial no', 'serialnumber']],
   ['brand', 'Brand', ['brand', 'company', 'brand / company', 'make']],
   ['model', 'Model', ['model']],
   ['totalQuantity', 'Total Quantity', ['total quantity', 'quantity', 'qty']],
@@ -23,7 +25,7 @@ const ITEM_COLS = [
   ['warrantyUntil', 'Warranty Until', ['warranty until', 'warranty', 'warranty date']],
   ['description', 'Description', ['description', 'notes', 'description / notes']],
 ];
-const ITEM_REQUIRED = ['name', 'category', 'subCategory', 'totalQuantity', 'unitPrice'];
+const ITEM_REQUIRED = ['name', 'category', 'subCategory', 'serialNumber', 'totalQuantity', 'unitPrice'];
 const CAT_COLS = [
   ['name', 'Category Name', ['category name', 'name', 'category']],
   ['icon', 'Icon', ['icon']],
@@ -93,8 +95,8 @@ function itemTemplate(categories) {
   const specCols = [...new Set(categories.flatMap((x) => x.fields.map((f) => f.label)))];
   const header = [...ITEM_COLS.map(([k, label]) => (ITEM_REQUIRED.includes(k) ? `${label} *` : label)), ...specCols];
   const example = [
-    c ? `${c.brands?.[0] || 'Dell'} ${c.name} example` : 'Dell Latitude 5550', c?.name || 'System', sub || 'Laptop', c?.brands?.[0] || '', 'Model 1',
-    '10', 'pcs', '65000', 'ABC Traders', '18-11-2026', '17-11-2029', 'Delete this example row',
+    c ? `${c.brands?.[0] || 'Dell'} ${c.name} example` : 'Dell Latitude 5550', c?.name || 'System', sub || 'Laptop', 'DEMO-SN-001', c?.brands?.[0] || '', 'Model 1',
+    '1', 'pcs', '65000', 'ABC Traders', '18-11-2026', '17-11-2029', 'Delete this example row',
     ...specCols.map((l) => { const f = fields.find((x) => x.label === l); return f ? (f.type === 'select' ? f.options[0] : '') : ''; }),
   ];
   const help = [['Category', 'Sub-categories', 'Brands', 'Spec columns (column name: allowed values)']];
@@ -154,6 +156,7 @@ const STATUS = {
  */
 export default function ImportDialog({ initialKind = 'items', onDone, onClose }) {
   const toast = useToast();
+  const { can } = useAuth();
   const { list: categories = [], reload: reloadCats } = useCategories() || {};
   const [kind, setKind] = useState(initialKind);
   const [file, setFile] = useState(null);
@@ -238,7 +241,7 @@ export default function ImportDialog({ initialKind = 'items', onDone, onClose })
             <b className="text-[14px]">1. Download the template</b>
             <span className="text-[13px] text-muted">
               {kind === 'items'
-                ? 'Columns marked * are required. Category, sub-category, brand and spec values must match your categories — the Help sheet lists them. Dates as DD-MM-YYYY.'
+                ? 'One asset per row with a unique serial number and quantity 1. Duplicate serials are skipped. Columns marked * are required. Category, sub-category, brand and spec values must match your categories — the Help sheet lists them. Dates as DD-MM-YYYY.'
                 : 'One category per row. Separate sub-categories and brands with commas. The Help sheet explains the Fields column.'}
             </span>
             <div className="flex flex-wrap gap-2">
@@ -278,19 +281,19 @@ export default function ImportDialog({ initialKind = 'items', onDone, onClose })
           {result && <b className="text-[15px] text-ok">✓ Import finished</b>}
           <div className="flex flex-wrap gap-2 text-[13px]">
             <span className="px-2.5 py-1 rounded-md bg-ok-soft text-ok font-semibold">{view.created} new</span>
-            {view.updated > 0 && <span className="px-2.5 py-1 rounded-md bg-[#E6EEFB] text-[#1D4ED8] font-semibold">{view.updated} {kind === 'items' ? 'stock added' : 'merged'}</span>}
+            {view.updated > 0 && <span className="px-2.5 py-1 rounded-md bg-[#E6EEFB] text-[#1D4ED8] font-semibold">{view.updated} merged</span>}
             {view.skipped > 0 && <span className="px-2.5 py-1 rounded-md bg-[#EBEEEA] text-muted font-semibold">{view.skipped} skipped</span>}
             {view.failed > 0 && <span className="px-2.5 py-1 rounded-md bg-danger-soft text-danger font-semibold">{view.failed} with errors</span>}
             <span className="px-1 py-1 text-muted">of {view.total} rows</span>
           </div>
 
-          {!result && (check.skipped > 0 || check.updated > 0 || duplicates !== 'skip') && (
+          {!result && kind !== 'items' && (check.skipped > 0 || check.updated > 0 || duplicates !== 'skip') && (
             <div className="flex flex-col gap-1.5 text-[13.5px]">
               <span className="font-semibold">When {kind === 'items' ? 'an item' : 'a category'} with the same name already exists:</span>
               {[
                 ['skip', 'Skip it (leave it as it is)'],
-                kind === 'items' ? ['addStock', 'Add the quantity to the existing item'] : ['merge', 'Add the new sub-categories, brands and fields to it'],
-              ].map(([v, l]) => (
+                ['merge', 'Add the new sub-categories, brands and fields to it'],
+              ].filter(([v]) => v !== 'merge' || can('inventoryEdit')).map(([v, l]) => (
                 <label key={v} className="flex items-center gap-2 cursor-pointer">
                   <input type="radio" name="dup" checked={duplicates === v} onChange={() => { setDuplicates(v); runCheck(parsed, v); }} /> {l}
                 </label>

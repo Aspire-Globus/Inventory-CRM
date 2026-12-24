@@ -114,9 +114,9 @@ export default function RecycleBin() {
                     </td>
                     <td className="text-right">
                       <div className="flex items-center gap-2.5 flex-wrap" style={{ justifyContent: 'flex-end' }}>
-                        <button className={tw.btnSmPrimary} onClick={() => restore(t)} disabled={!!busy}>
+                        {(isAdmin || !['Item','Repair','Subscription','User','Employee','Department'].includes(t.kind)) && <button className={tw.btnSmPrimary} onClick={() => restore(t)} disabled={!!busy}>
                           <Icon name="undo" size={14} /> Restore
-                        </button>
+                        </button>}
                         {isAdmin && (
                           <button className={tw.btnSmDanger} onClick={() => purge(t)} disabled={!!busy} title="Delete permanently">
                             <Icon name="trash" size={14} />

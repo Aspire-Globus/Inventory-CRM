@@ -28,7 +28,7 @@ const ACTION = {
   repaired: { label: 'Repaired', cls: 'bg-ok-soft text-ok', icon: 'check' },
   not_repaired: { label: 'Not repaired', cls: 'bg-warn-soft text-warn', icon: 'undo' },
   scrapped: { label: 'Scrapped', cls: 'bg-danger-soft text-danger', icon: 'trash' },
-  low_stock: { label: 'Low stock', cls: 'bg-warn-soft text-warn', icon: 'box', open: 'Add stock' },
+  low_stock: { label: 'Low stock', cls: 'bg-warn-soft text-warn', icon: 'box', open: 'View inventory' },
   repair_pending: { label: 'Not sent for repair', cls: 'bg-warn-soft text-warn', icon: 'alert', open: 'Send to repair' },
   repair_overdue: { label: 'Repair overdue', cls: 'bg-danger-soft text-danger', icon: 'wrench', open: 'Update repair' },
 };

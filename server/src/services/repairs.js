@@ -22,10 +22,10 @@ export function details(body, { needPhoto = false } = {}) {
  * Called right after a return with condition Damaged/Faulty or Lost.
  * The units were just taken off the employee, so they are free on the item now.
  */
-export async function recordFromReturn(assignment, ret, body = {}) {
+export async function recordFromReturn(assignment, ret, body = {}, session = null) {
   const lost = ret.condition === 'Lost';
   const qty = ret.quantity;
-  const repair = await Repair.create({
+  const [repair] = await Repair.create([{
     item: assignment.item,
     itemName: assignment.itemName,
     category: assignment.category,
@@ -40,28 +40,29 @@ export async function recordFromReturn(assignment, ret, body = {}) {
     reportedAt: ret.returnDate,
     status: lost ? 'Lost' : 'Damaged',
     ...(lost && { result: { outcome: 'Lost', date: ret.returnDate, notes: ret.notes } }),
-  });
-  await Item.updateOne({ _id: assignment.item }, lost ? { $inc: { totalQuantity: -qty } } : { $inc: { outOfServiceQuantity: qty } });
+  }], { session });
+  const result = await Item.updateOne({ _id: assignment.item, ...(lost ? { totalQuantity: { $gte: qty } } : {}) }, lost ? { $inc: { totalQuantity: -qty } } : { $inc: { outOfServiceQuantity: qty } }, { session });
+  if (!result.matchedCount) throw new HttpError(409, 'Asset counts do not match; contact administrator');
   return repair;
 }
 
 /** Damage / loss found in office stock (not with any employee). */
-export async function recordFromStock({ itemId, quantity, lost, ...body }) {
+export async function recordFromStock({ itemId, quantity, lost, ...body }, session = null) {
   const qty = toInt(quantity, 'Quantity');
   const item = await Item.findOneAndUpdate(
     { _id: itemId, status: { $ne: 'Inactive' }, $expr: { $gte: [AVAILABLE_EXPR, qty] } },
     lost ? { $inc: { totalQuantity: -qty } } : { $inc: { outOfServiceQuantity: qty } },
-    { new: true }
+    { new: true, session }
   );
   if (!item) {
-    const exists = await Item.findById(itemId);
+    const exists = await Item.findById(itemId).session(session);
     if (!exists) throw new HttpError(404, 'Item not found');
     if (exists.status === 'Inactive') throw new HttpError(400, `${exists.name} is Inactive — make it Active first`);
     throw new HttpError(400, `Only ${exists.availableQuantity} ${exists.unit} of ${exists.name} on the shelf`);
   }
   const date = body.date ? new Date(body.date) : new Date();
   try {
-    return await Repair.create({
+    const [repair] = await Repair.create([{
       item: item._id,
       itemName: item.name,
       category: item.category,
@@ -70,9 +71,10 @@ export async function recordFromStock({ itemId, quantity, lost, ...body }) {
       reportedAt: date,
       status: lost ? 'Lost' : 'Damaged',
       ...(lost && { result: { outcome: 'Lost', date, notes: clean(body.description) } }),
-    });
+    }], { session });
+    return repair;
   } catch (err) {
-    await Item.updateOne({ _id: item._id }, lost ? { $inc: { totalQuantity: qty } } : { $inc: { outOfServiceQuantity: -qty } });
+    if (!session) await Item.updateOne({ _id: item._id }, lost ? { $inc: { totalQuantity: qty } } : { $inc: { outOfServiceQuantity: -qty } });
     throw err;
   }
 }

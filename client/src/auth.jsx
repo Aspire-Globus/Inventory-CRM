@@ -72,11 +72,11 @@ export function AuthProvider({ children }) {
 }
 
 // Wrap routes that need a login; pass adminOnly for admin pages
-export function RequireAuth({ children, adminOnly, perm }) {
+export function RequireAuth({ children, adminOnly, perm, anyPerm }) {
   const { user, ready, isAdmin, can } = useAuth();
   const location = useLocation();
   if (!ready) return <div className="p-8 max-w-[1400px] mx-auto"><PageSkeleton /></div>;
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
-  if ((adminOnly && !isAdmin) || (perm && !can(perm))) return <Navigate to="/" replace />;
+  if ((adminOnly && !isAdmin) || (perm && !can(perm)) || (anyPerm && !anyPerm.some(can))) return <Navigate to="/" replace />;
   return children;
 }

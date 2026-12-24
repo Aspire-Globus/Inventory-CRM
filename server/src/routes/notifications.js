@@ -15,10 +15,10 @@ const visibility = (req) => {
   const u=req.user;
   const tickets=ticketNotificationScope(u);
   if (isScoped(u)) return tickets;
-  if (u.role==='Admin') return {$nor:[{action:'subscription_renewal',entity:'Subscription','meta.estimated':true}]};
+  if (u.role==='Admin') return {action:{$ne:'low_stock'},$nor:[{action:'subscription_renewal',entity:'Subscription','meta.estimated':true}]};
   // Legacy audit access is unchanged; every account can see its authorized ticket notifications only.
   if (!(u.permissions||[]).includes('notifications')) return tickets;
-  return {$or:[tickets,{entity:{$nin:['Ticket','Subscription']},action:{$ne:'subscription_renewal'},'meta.link':{$ne:'/subscriptions'}}]};
+  return {action:{$ne:'low_stock'},$or:[tickets,{entity:{$nin:['Ticket','Subscription']},action:{$ne:'subscription_renewal'},'meta.link':{$ne:'/subscriptions'}}]};
 };
 
 // Users with notification permission receive their own changes as well.

@@ -53,53 +53,34 @@ function Pick({ value, options, onChange, placeholder = 'Select…', required, d
 
 const toDateInput = (d) => (d ? String(d).slice(0, 10) : '');
 
-export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock }) {
+export function ItemForm({ initial, onSaved, onCancel }) {
   const toast = useToast();
   const editing = Boolean(initial?._id);
   const [imageFile, setImageFile] = useState(null); // new picture chosen (sent as a file)
   const [form, setForm] = useState({
     category: initial?.category || '',
     subCategory: initial?.subCategory || '',
+    serialNumber: initial?.serialNumber || '',
     brand: initial?.brand || '',
     model: initial?.model || '',
     name: initial?.name || '',
     specs: { ...(initial?.specs || {}) },
-    totalQuantity: initial?.totalQuantity ?? '',
+    totalQuantity: initial?.totalQuantity ?? 1,
     unit: initial?.unit || 'pcs',
     unitPrice: initial?.unitPrice ?? '',
-    // Running low at: this many or fewer on the shelf (-1 = no alert). Default 5.
-    // Running low at this % of the total or less (default 20%); "No alert" = -1
-    lowStockPercent: initial?.lowStockPercent != null && initial.lowStockPercent >= 0 ? initial.lowStockPercent : 20,
-    lowOff: initial?.lowStockPercent === -1 || initial?.lowStockAt === -1,
     vendor: initial?.vendor || '',
     purchaseDate: toDateInput(initial?.purchaseDate),
     warrantyUntil: toDateInput(initial?.warrantyUntil),
     description: initial?.description || '',
     image: /\/static\/default-item\.png$/.test(initial?.image || '') ? '' : initial?.image || '', // missing file -> no picture
   });
-  const [nameTouched, setNameTouched] = useState(editing);
   const [saving, setSaving] = useState(false);
   const { can } = useAuth();
   const cats = useCategories();
   const cfg = cats.byName(form.category) || { subCategories: [], brands: [], fields: [] };
   // Spec fields for this category; fields marked "Show for" appear only for those sub-categories
   const specFields = cats.fieldsFor(form.category, form.subCategory);
-  // Existing items of the same kind (category + sub-category + brand) — offered for "Add stock" on a new item
-  const low = (v) => String(v ?? '').trim().toLowerCase();
-  const sameKind = editing || !form.category || !form.subCategory || (cfg.brands.length > 0 && !form.brand)
-    ? []
-    : existing
-        .filter((i) => low(i.category) === low(form.category) && low(i.subCategory) === low(form.subCategory) && low(i.brand) === low(form.brand))
-        .sort((a, b) => (a.status === 'Inactive') - (b.status === 'Inactive') || a.name.localeCompare(b.name));
-  const specLine = (i) => cats.specSummary?.(i) || i.model || '';
-
-  const update = (patch) =>
-    setForm((f) => {
-      const next = { ...f, ...patch };
-      // Auto-build the item name from Brand + Model (or Brand + Sub-category) until the admin edits it
-      if (!nameTouched) next.name = [next.brand, next.model || next.subCategory].filter(Boolean).join(' ');
-      return next;
-    });
+  const update = (patch) => setForm((f) => ({ ...f, ...patch }));
   const set = (k) => (e) => update({ [k]: e.target.value });
   const setSpec = (k, v) => setForm((f) => ({ ...f, specs: { ...f.specs, [k]: v } }));
 
@@ -111,39 +92,8 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock
     try {
       // Only send specs that belong to the chosen category / sub-category and have a value
       const specs = Object.fromEntries(specFields.map((f) => [f.key, form.specs[f.key]]).filter(([, v]) => v !== undefined && v !== ''));
-      const { lowOff, ...rest } = form;
-      const body = { ...rest, specs, totalQuantity: Number(form.totalQuantity), lowStockPercent: lowOff ? -1 : Math.min(100, Math.max(0, Number(form.lowStockPercent) || 0)) };
-
-      // The same item can't be added twice (same category, sub-category, brand, model or name, and specs).
-      // New item that already exists -> offer to add the quantity to its stock. Edit -> can't become a copy of another item.
-      const norm = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-      const sameSpecs = (a = {}, b = {}) => {
-        const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
-        return [...keys].every((k) => norm(a?.[k]) === norm(b?.[k]));
-      };
-      const dup = existing.find(
-        (i) =>
-          i._id !== initial?._id &&
-          norm(i.category) === norm(form.category) &&
-          norm(i.brand) === norm(form.brand) &&
-          norm(i.subCategory) === norm(form.subCategory) &&
-          ((norm(form.model) && norm(i.model) === norm(form.model)) || norm(i.name) === norm(form.name)) &&
-          sameSpecs(i.specs, specs)
-      );
-      if (dup) {
-        const inactive = dup.status === 'Inactive' ? ' It is Inactive — make it Active from its ⋮ menu first.' : '';
-        if (editing) {
-          toast(`"${dup.name}" already exists with these details — you can't make this item a copy of it.`, 'error');
-          return;
-        }
-        if (!inactive && Number(body.totalQuantity) > 0 && confirm(`"${dup.name}" is already in inventory (Total ${dup.totalQuantity}, ${dup.availableQuantity} available).\n\nThe same item can't be added again.\n\nOK = add ${body.totalQuantity} to its stock\nCancel = go back`)) {
-          const updated = await api.addStock(dup._id, { quantity: body.totalQuantity, notes: [form.vendor && `Vendor: ${form.vendor}`, form.description].filter(Boolean).join(' — ') || 'Stock added' });
-          toast(`Added ${body.totalQuantity} to existing ${dup.name}`);
-          return onSaved(updated?._id ? updated : dup);
-        }
-        if (inactive || !(Number(body.totalQuantity) > 0)) toast(`"${dup.name}" is already in inventory — use Add stock or Edit on it.${inactive}`, 'error');
-        return;
-      }
+      const body = { ...form, specs, totalQuantity: Number(form.totalQuantity) };
+      if (editing && !form.serialNumber.trim()) delete body.serialNumber;
       const payload = toFormData(body, imageFile, editing && !form.image && !!initial.image);
       const saved = editing ? await api.updateItem(initial._id, payload) : await api.createItem(payload);
       toast(editing ? 'Item updated' : 'Item added to inventory');
@@ -164,7 +114,7 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock
           <Field
             label="Category"
             required
-            hint={can('inventory') ? <>Missing one? <Link to="/inventory/categories">Manage categories</Link></> : undefined}
+            hint={(can('inventoryAdd') || can('inventoryEdit')) ? <>Missing one? <Link to="/inventory/categories">Manage categories</Link></> : undefined}
           >
             <Pick
               value={form.category}
@@ -185,43 +135,16 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock
               <input value={form.brand} onChange={set('brand')} placeholder="Optional" />
             )}
           </Field>
-          <Field label="Model">
-            <input value={form.model} onChange={set('model')} placeholder="e.g. Latitude 5550" disabled={!form.category} />
+          <Field label="Serial Number" required={!editing || !!initial?.serialNumber} hint={editing && !initial?.serialNumber ? 'Legacy item — register only if it is a single available asset.' : 'Unique number for this physical asset.'}>
+            <input value={form.serialNumber} onChange={set('serialNumber')} required={!editing || !!initial?.serialNumber} readOnly={!!initial?.serialNumber || (editing && (initial.totalQuantity !== 1 || initial.assignedQuantity > 0 || initial.outOfServiceQuantity > 0))} maxLength={200} placeholder="Enter unique serial number" />
+          </Field>
+          <Field label="Model Number">
+            <input value={form.model} onChange={set('model')} placeholder="e.g. Latitude 5550" />
+          </Field>
+          <Field label="Item Name" required>
+            <input value={form.name} onChange={set('name')} required placeholder="Enter item name" />
           </Field>
         </div>
-        {/* Already have this kind of item (same category + sub-category + brand)? Add stock to it
-            instead of creating it again (no new row, no picture to upload again). */}
-        {sameKind.length > 0 && (
-          <div className="flex flex-col gap-2 p-3.5 rounded-xl border border-warn/40 bg-warn-soft">
-            <div className="text-[13.5px] font-semibold text-ink">
-              Already in inventory: {sameKind.length === 1 ? 'this item exists' : `${sameKind.length} ${form.brand} ${form.subCategory} items exist`} — add stock instead of creating it again
-            </div>
-            {sameKind.slice(0, 5).map((i) => (
-              <div key={i._id} className="flex items-center gap-3 px-3 py-2 rounded-lg bg-white border border-line">
-                <span className="flex-1 min-w-0">
-                  <span className="block font-medium truncate">{i.name}{i.status === 'Inactive' && <span className="ml-1.5 text-[11.5px] text-muted">(Inactive)</span>}</span>
-                  <span className="block text-[12px] text-muted truncate">
-                    {[specLine(i), `Total ${i.totalQuantity}`, i.availableQuantity > 0 ? `${i.availableQuantity} available` : 'Out of stock'].filter(Boolean).join(' · ')}
-                  </span>
-                </span>
-                {onAddStock && i.status !== 'Inactive' && (
-                  <button type="button" className={tw.btnSmPrimary} onClick={() => onAddStock(i)}>
-                    <Icon name="plus" size={14} /> Add stock
-                  </button>
-                )}
-              </div>
-            ))}
-            <span className="text-[12px] text-muted">Only a different model or different specs is a new item.</span>
-          </div>
-        )}
-        <Field label="Item Name" required hint={!nameTouched ? 'Auto-filled from brand + model — you can edit it.' : undefined}>
-          <input
-            value={form.name}
-            onChange={(e) => { setNameTouched(true); setForm((f) => ({ ...f, name: e.target.value })); }}
-            required
-            placeholder="e.g. Dell Latitude 5550"
-          />
-        </Field>
       </div>
 
       {/* 2. Category-specific specs */}
@@ -254,9 +177,9 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock
           <Field
             label="Total Quantity"
             required
-            hint={editing ? `Assigned: ${initial.assignedQuantity}${initial.outOfServiceQuantity ? ` + in repair: ${initial.outOfServiceQuantity}` : ''} — can't go below this.` : undefined}
+            hint={editing && initial.totalQuantity !== 1 ? 'Existing inventory quantity is preserved.' : 'One physical asset per record.'}
           >
-            <input type="number" min={editing ? initial.assignedQuantity + (initial.outOfServiceQuantity || 0) : 0} step="1" value={form.totalQuantity} onChange={set('totalQuantity')} required />
+            <input type="number" value={form.totalQuantity} readOnly required />
           </Field>
           <Field label="Unit">
             <select value={form.unit} onChange={set('unit')}>
@@ -275,33 +198,14 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock
           <Field label="Warranty Until">
             <input type="date" value={form.warrantyUntil} onChange={set('warrantyUntil')} min={form.purchaseDate || undefined} />
           </Field>
-          <Field
-            label="Low stock alert at (%)"
-            hint={
-              form.lowOff
-                ? 'No low-stock alert for this item.'
-                : Number(form.lowStockPercent) === 0
-                  ? 'Alert only when none are left.'
-                  : `Alert when ${form.lowStockPercent || 0}% of the total or less is on the shelf${Number(form.totalQuantity) > 0 ? ` (${Math.floor((Number(form.totalQuantity) * Number(form.lowStockPercent || 0)) / 100 + 0.5 + 1e-9)} of ${form.totalQuantity} or fewer)` : ''}.`
-            }
-          >
-            <div className="flex items-center gap-3">
-              <span className="relative">
-                <input type="number" min="0" max="100" step="1" className="!w-24 !pr-7" value={form.lowOff ? '' : form.lowStockPercent} disabled={form.lowOff} onChange={(e) => setForm((f) => ({ ...f, lowStockPercent: e.target.value }))} placeholder="—" aria-label="Low stock alert percent" />
-                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted text-[13px] pointer-events-none">%</span>
-              </span>
-              <label className="flex items-center gap-1.5 text-[13px] text-muted cursor-pointer whitespace-nowrap">
-                <input type="checkbox" className="!w-auto" checked={form.lowOff} onChange={(e) => setForm((f) => ({ ...f, lowOff: e.target.checked }))} /> No alert
-              </label>
-            </div>
-          </Field>
+
         </div>
       </div>
 
       {/* 4. Extras */}
       <div className="grid grid-cols-[1fr_170px] gap-5 max-md:grid-cols-1">
         <Field label="Description / Notes (Optional)">
-          <textarea rows={5} value={form.description} onChange={set('description')} placeholder="Serial range, configuration notes…" />
+          <textarea rows={5} value={form.description} onChange={set('description')} placeholder="Configuration notes…" />
         </Field>
         <div className="flex flex-col gap-1.5">
           <label className="flex flex-col items-center justify-center gap-2 h-[170px] p-3 rounded-xl border border-dashed border-[#C9D2CD] bg-paper text-muted text-center cursor-pointer hover:border-brand [&_img]:max-w-full [&_img]:max-h-[100px] [&_img]:object-contain">
@@ -337,69 +241,6 @@ export function ItemForm({ initial, existing = [], onSaved, onCancel, onAddStock
       <div className={tw.formActions}>
         <button type="button" className={tw.btn} onClick={onCancel}>Cancel</button>
         <button className={tw.btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Save Item'}</button>
-      </div>
-    </form>
-  );
-}
-
-export function AddStock({ item: fixedItem, items = [], onDone, onCancel }) {
-  const toast = useToast();
-  const [itemId, setItemId] = useState(fixedItem?._id || '');
-  const [qty, setQty] = useState('');
-  const [notes, setNotes] = useState('');
-  const [saving, setSaving] = useState(false);
-  const item = fixedItem || items.find((i) => i._id === itemId);
-  const { names, specSummary } = useCategories();
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const updated = await api.addStock(item._id, { quantity: Number(qty), notes });
-      toast(`Added ${qty} ${item.unit} to ${item.name}`);
-      onDone(updated?._id ? updated : item);
-    } catch (err) {
-      toast(err.message, 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className={tw.form}>
-      {!fixedItem && (
-        <Field label="Item" required>
-          <SearchSelect
-            options={items
-              .filter((i) => i.status !== 'Inactive')
-              .sort((x, y) => x.name.localeCompare(y.name))
-              .map((i) => ({ value: i._id, label: i.name, sub: [i.category, i.subCategory, `Total ${i.totalQuantity}`].filter(Boolean).join(' · ') }))}
-            value={itemId}
-            onChange={setItemId}
-            placeholder="Search existing item…"
-            emptyText="No item matches"
-            required
-            autoFocus
-          />
-        </Field>
-      )}
-      {item && (
-        <div className={tw.infoBox}>
-          <div><span>Item</span>{item.name}</div>
-          {specSummary(item) && <div><span>Specs</span>{specSummary(item)}</div>}
-          <div><span>Current</span>Total {item.totalQuantity} · Assigned {item.assignedQuantity} · Available {item.availableQuantity}</div>
-          {qty > 0 && <div><span>After adding</span><strong className="text-ok">Total {item.totalQuantity + Number(qty)} · Available {item.availableQuantity + Number(qty)}</strong></div>}
-        </div>
-      )}
-      <Field label="Quantity to add" required>
-        <input type="number" min="1" step="1" value={qty} onChange={(e) => setQty(e.target.value)} required autoFocus={Boolean(fixedItem)} />
-      </Field>
-      <Field label="Notes (Optional)">
-        <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. PO-2291 new purchase from vendor" />
-      </Field>
-      <div className={tw.formActions}>
-        <button type="button" className={tw.btn} onClick={onCancel}>Cancel</button>
-        <button className={tw.btnPrimary} disabled={saving || !item}>{saving ? 'Adding…' : 'Add Stock'}</button>
       </div>
     </form>
   );
@@ -528,14 +369,16 @@ function UsagePanel({ item }) {
 export default function Inventory() {
   const toast = useToast();
   const { can, isAdmin } = useAuth();
-  const canManage = can('inventory');
+  const canManage = can('inventoryEdit');
+  const canAdd = can('inventoryAdd');
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
+  const [brand, setBrand] = useState('');
   useUrlParam('search', setSearch); // from the global search
-  useUrlParam('category', setCategory);
-  const [status, setStatus] = useState('Active'); // Active | Inactive | Low | All
-  useUrlParam('status', setStatus); // e.g. /inventory?status=Low from the Dashboard
+  useUrlParam('category', (v) => { setCategory(v); setBrand(''); });
+  const [status, setStatus] = useState('Active'); // Active | Inactive | All
+  useUrlParam('status', v => setStatus(v === 'Low' ? 'Active' : v));
   const [openId, setOpenId] = useState(null); // expanded row
   const [modal, setModal] = useState(null); // {type, item}
   // /inventory?add=<Category> (from Manage Categories): open "Add Inventory Item" with that category chosen
@@ -543,14 +386,14 @@ export default function Inventory() {
   useEffect(() => {
     const cat = urlParams.get('add');
     if (cat === null) return;
-    setModal({ type: 'form', category: cat });
+    if (canAdd) setModal({ type: 'form', category: cat });
     const next = new URLSearchParams(urlParams);
     next.delete('add');
     setUrlParams(next, { replace: true }); // so a refresh doesn't open it again
   }, [urlParams]); // eslint-disable-line react-hooks/exhaustive-deps
   const { data: items, loading, error, reload } = useAsync(api.items);
   // Opened from another page with an item already chosen:
-  //   ?stock=<id>  -> "Add stock" form for that item (Dashboard → Running low)
+  //   ?stock=<id>  -> legacy links locate the item
   //   ?damage=<id> -> "Mark damaged / lost" form for that item
   //   ?open=<id>   -> show that item in the list (global search)
   useEffect(() => {
@@ -562,12 +405,12 @@ export default function Inventory() {
       const item = items.find((i) => i._id === urlParams.get(k));
       next.delete(k);
       if (!item) return;
-      if (k === 'stock') setModal({ type: 'stock', item });
-      else if (k === 'damage') setModal({ type: 'damage', item });
+      if (k === 'damage') setModal({ type: 'damage', item });
       else {
-        setSearch(item.name);
+        setSearch(item.serialNumber || item.name);
         setStatus(item.status === 'Inactive' ? 'Inactive' : 'Active');
         setCategory('All');
+        setBrand('');
         if (item.assignedQuantity > 0) setOpenId(item._id);
       }
     });
@@ -578,14 +421,32 @@ export default function Inventory() {
   // Use actual item counters, including department allocations and repairs.
   const summary = useMemo(() => summarizeInventory(items || []), [items]);
 
+  // Show each actual brand once, limited to the selected category.
+  const brandOptions = useMemo(() => {
+    if (!category || category === 'All') return [];
+    const unique = new Map();
+    for (const i of items || []) {
+      if (i.category !== category) continue;
+      const label = String(i.brand || '').trim();
+      if (label && !unique.has(label.toLowerCase())) unique.set(label.toLowerCase(), label);
+    }
+    return [{ value: '', label: 'All Brands' }, ...[...unique.entries()]
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([value, label]) => ({ value, label }))];
+  }, [items, category]);
+  useEffect(() => {
+    if (items && brand && !brandOptions.some((b) => b.value === brand)) setBrand('');
+  }, [items, brand, brandOptions]);
+
   const filtered = useMemo(
     () => (items || []).filter(
       (i) =>
         (category === 'All' || i.category === category) &&
-        (status === 'All' || (status === 'Low' ? i.isLowStock : (i.status || 'Active') === status)) &&
-        i.name.toLowerCase().includes(search.toLowerCase())
+        (category === 'All' || !brand || String(i.brand || '').trim().toLowerCase() === brand) &&
+        (status === 'All' || (i.status || 'Active') === status) &&
+        [i.name, i.serialNumber, i.brand, i.model].some(v => String(v || '').toLowerCase().includes(search.toLowerCase()))
     ),
-    [items, category, status, search]
+    [items, category, brand, status, search]
   );
   const { sorted, sort, toggle } = useSort(filtered);
   const sel = useSelection(sorted);
@@ -593,6 +454,7 @@ export default function Inventory() {
 
   const handleCategoryClick = (name) => {
     setCategory(name);
+    setBrand('');
     setSearch('');
     setStatus('All');
     setOpenId(null);
@@ -634,7 +496,7 @@ export default function Inventory() {
   };
   const bulkExport = () =>
     downloadCSV('inventory-selected.csv', sel.selectedRows.map((i) => ({
-      Item: i.name, Category: i.category, Total: i.totalQuantity, Assigned: i.assignedQuantity, Available: i.availableQuantity, Unit: i.unit,
+      Item: i.name, "Serial Number": i.serialNumber || '', Category: i.category, Total: i.totalQuantity, Assigned: i.assignedQuantity, Available: i.availableQuantity, Unit: i.unit,
     })));
 
   const close = () => setModal(null);
@@ -644,19 +506,16 @@ export default function Inventory() {
     <>
       <div className={tw.pageHead}>
         <h1>Inventory</h1>
-        {canManage && <div className="flex items-center gap-2.5 flex-wrap">
+        {(canManage || canAdd) && <div className="flex items-center gap-2.5 flex-wrap">
           <Link className={tw.btn} to="/inventory/categories">
             <Icon name="edit" size={18} /> Manage Categories
           </Link>
-          <button className={tw.btn} onClick={() => setModal({ type: 'import' })}>
+          {canAdd && <><button className={tw.btn} onClick={() => setModal({ type: 'import' })}>
             <Icon name="upload" size={18} /> Import
-          </button>
-          <button className={tw.btn} onClick={() => setModal({ type: 'stock' })} disabled={!items?.length}>
-            <Icon name="box" size={18} /> Add Stock
           </button>
           <button className={tw.btnPrimary} onClick={() => setModal({ type: 'form' })}>
             <Icon name="plus" size={18} /> Add Inventory Item
-          </button>
+          </button></>}
         </div>}
       </div>
 
@@ -668,14 +527,18 @@ export default function Inventory() {
           <div className={tw.filters}>
             <div className={tw.search}>
               <Icon name="search" size={16} />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search items…" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search items or serial numbers…" />
             </div>
             <div className="w-[200px] max-md:w-full">
-              <SearchSelect options={[{ value: 'All', label: 'All Categories' }, ...names.map((c) => ({ value: c, label: c }))]} value={category} onChange={(v) => setCategory(v || 'All')} placeholder="All Categories" emptyText="No category matches" />
+              <SearchSelect options={[{ value: 'All', label: 'All Categories' }, ...names.map((c) => ({ value: c, label: c }))]} value={category} onChange={(v) => { setCategory(v || 'All'); setBrand(''); }} placeholder="All Categories" emptyText="No category matches" />
             </div>
+            {category && category !== 'All' && (
+              <div className="w-[180px] max-md:w-full">
+                <SearchSelect options={brandOptions} value={brand} onChange={(v) => { setBrand(v || ''); sel.clear(); pg.setPage(1); }} placeholder="All Brands" emptyText="No brand matches" />
+              </div>
+            )}
             <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
               <option value="Active">Active items</option>
-              <option value="Low">Running low</option>
               <option value="Inactive">Inactive items</option>
               <option value="All">All statuses</option>
             </select>
@@ -702,6 +565,7 @@ export default function Inventory() {
                   <CheckAll sel={sel} />
                   <th>#</th>
                   <SortTh label="Item Name" field="name" sort={sort} onSort={toggle} />
+                  <SortTh label="Serial Number" field="serialNumber" sort={sort} onSort={toggle} />
                   <SortTh label="Category" field="category" sort={sort} onSort={toggle} />
                   <SortTh label="Total Quantity" field="totalQuantity" sort={sort} onSort={toggle} className="text-right tabular-nums" />
                   <SortTh label="Assigned" field="assignedQuantity" sort={sort} onSort={toggle} className="text-right tabular-nums" />
@@ -730,6 +594,7 @@ export default function Inventory() {
                         </div>
                       </div>
                     </td>
+                    <td>{i.serialNumber || '—'}</td>
                     <td>{i.category}</td>
                     <td className="text-right tabular-nums">{i.totalQuantity}</td>
                     <td className="text-right tabular-nums">
@@ -740,9 +605,8 @@ export default function Inventory() {
                         </small>
                       )}
                     </td>
-                    <td className={`text-right tabular-nums font-semibold ${i.availableQuantity <= 0 ? 'text-danger' : i.isLowStock ? 'text-warn' : 'text-ok'}`}>
+                    <td className={`text-right tabular-nums font-semibold ${i.availableQuantity <= 0 ? 'text-danger' : 'text-ok'}`}>
                       {i.availableQuantity}
-                      {i.isLowStock && <small className="block text-[11.5px] font-normal text-warn whitespace-nowrap" title={`Alert at ${i.lowStockPercentLevel}% of total (${i.lowStockLevel} or fewer)`}>Low · {i.stockPercent}% left</small>}
                       {i.outOfServiceQuantity > 0 && <small className="block text-[11.5px] font-normal text-warn whitespace-nowrap">{i.outOfServiceQuantity} in repair</small>}
                     </td>
                     <td>{i.unit}</td>
@@ -755,7 +619,6 @@ export default function Inventory() {
                               [canManage && { label: 'Mark Active', icon: 'check', onClick: () => setStatusFor([i], 'Active') }, isAdmin && { label: 'Delete', icon: 'trash', danger: true, onClick: () => removeItem(i) }]
                             : [
                                 i.availableQuantity > 0 && { label: 'Assign to employee', icon: 'arrow', onClick: () => navigate(`/assignments/new?item=${i._id}`) },
-                                canManage && { label: 'Add stock', icon: 'plus', onClick: () => setModal({ type: 'stock', item: i }) },
                                 { label: 'Who has it', icon: 'users', onClick: () => setModal({ type: 'holders', item: i }) },
                                 canManage && (i.availableQuantity > 0 || i.assignedQuantity > 0) && { label: 'Mark damaged / lost', icon: 'alert', onClick: () => setModal({ type: 'damage', item: i }) },
                                 canManage && { label: 'Edit', icon: 'edit', onClick: () => setModal({ type: 'form', item: i }) },
@@ -788,32 +651,25 @@ export default function Inventory() {
         )}
       </section>
 
-      {modal?.type === 'form' && (
+      {modal?.type === 'form' && (modal.item ? canManage : canAdd) && (
         <Modal title={modal.item ? 'Edit Inventory Item' : 'Add Inventory Item'} onClose={close} width={820}>
           <ItemForm
             initial={modal.item || (modal.category ? { category: modal.category } : undefined)}
-            existing={items || []}
             onSaved={done}
             onCancel={close}
-            onAddStock={(item) => setModal({ type: 'stock', item })}
           />
         </Modal>
       )}
-      {modal?.type === 'import' && (
+      {modal?.type === 'import' && canAdd && (
         <Modal title="Import from Excel / CSV" onClose={close} width={760}>
           <Suspense fallback={<div className="text-muted text-[13px]">Loading…</div>}>
             <ImportDialog initialKind="items" onDone={reload} onClose={close} />
           </Suspense>
         </Modal>
       )}
-      {modal?.type === 'damage' && (
+      {modal?.type === 'damage' && canManage && (
         <Modal title="Mark as damaged or lost" onClose={close} width={500}>
           <ReportDamageForm itemId={modal.item._id} onCancel={close} onDone={done} />
-        </Modal>
-      )}
-      {modal?.type === 'stock' && (
-        <Modal title={modal.item ? `Add Stock — ${modal.item.name}` : 'Add Stock to Existing Item'} onClose={close} width={520}>
-          <AddStock item={modal.item} items={items || []} onDone={done} onCancel={close} />
         </Modal>
       )}
       {modal?.type === 'holders' && (

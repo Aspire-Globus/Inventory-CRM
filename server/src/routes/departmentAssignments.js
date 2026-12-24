@@ -4,13 +4,14 @@ import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import Department from '../models/Department.js';
 import Item, { AVAILABLE_EXPR } from '../models/Item.js';
 import Repair from '../models/Repair.js';
-import { normalizeSerial, ensureSerialAvailable } from '../services/serials.js';
+import { normalizeSerial, assetAssignmentSerial, ensureSerialAvailable } from '../services/serials.js';
 import { assignmentBatch, assignedName } from '../services/departmentAssignmentInput.js';
 import { departmentAssignmentEditPatch } from '../services/departmentAssignmentEdit.js';
 import { departmentPhoto, withDepartmentPhoto } from '../middleware/departmentUpload.js';
 import { details } from '../services/repairs.js';
 import { notify } from '../services/audit.js';
-import { lowStockSoon } from '../services/alerts.js';
+import { assetTransaction } from '../services/assetTransaction.js';
+import { currentReturnDate } from '../services/returnDate.js';
 import { asyncHandler, HttpError, escapeRegex, pageParams, paged } from '../utils/http.js';
 const router = Router();
 const clean = (value) => String(value ?? '').trim().slice(0, 2000);
@@ -18,8 +19,7 @@ const validId = (id) => { if (!mongoose.isValidObjectId(id)) throw new HttpError
 const dateOf = (value) => { const d = value ? new Date(value) : new Date(); if (!Number.isFinite(d.getTime())) throw new HttpError(400, 'Invalid date'); return d; };
 async function transaction(fn) {
   await DepartmentAssignment.init();
-  const session = await mongoose.startSession();
-  try { return await session.withTransaction(() => fn(session)); } finally { await session.endSession(); }
+  return assetTransaction(fn);
 }
 async function department(id, session) {
   const dep = await Department.findById(validId(id)).session(session);
@@ -34,7 +34,6 @@ async function active(id, session) {
 async function announce(req, action, row, message) {
   await notify(req, { action, entity: 'DepartmentAssignment', entityId: row._id, entityName: row.itemName,
     message: `${req.user.name} ${message}`, meta: { link: '/assignments?tab=department' } });
-  lowStockSoon();
 }
 router.get('/', asyncHandler(async (req, res) => {
   const q = {};
@@ -48,11 +47,14 @@ router.get('/', asyncHandler(async (req, res) => {
 }));
 router.post('/', departmentPhoto, asyncHandler(async (req, res) => {
   const {quantity,serials}=assignmentBatch(req.body);
+  if (quantity !== 1) throw new HttpError(400, 'Assign one physical asset at a time');
   const rows=await withDepartmentPhoto(req,'department-assignments',photo=>transaction(async session => {
     const dep=await department(req.body.departmentId,session);
     for(const serial of serials) await ensureSerialAvailable(serial,null,session);
     const item=await Item.findOneAndUpdate({_id:validId(req.body.itemId),status:'Active',$expr:{$gte:[AVAILABLE_EXPR,quantity]}},{$inc:{assignedQuantity:quantity}},{new:true,session});
-    if(!item) throw new HttpError(409,'Not enough available stock. Refresh inventory or add actual stock first.');
+    if(!item) throw new HttpError(409,'Not enough available inventory. Select another asset.');
+    if (item.serialNumber && quantity !== 1) throw new HttpError(400, 'Register and assign one physical asset per serial number');
+    for(const serial of serials) await assetAssignmentSerial(item, serial, session);
     const name=assignedName(req.body.assignedItemName,item.name);
     const common={item:item._id,itemName:item.name,assignedItemName:name,photo,category:item.category,department:dep._id,departmentName:dep.name,unitPrice:item.unitPrice,issueDate:dateOf(req.body.issueDate),location:clean(req.body.location),notes:clean(req.body.notes)};
     return DepartmentAssignment.create(serials.map(serialNumber=>({...common,serialNumber,quantity:1})),{session,ordered:true});
@@ -65,6 +67,9 @@ router.patch('/:id', departmentPhoto, asyncHandler(async (req, res) => {
     const a = await active(req.params.id, session);
     const patch = departmentAssignmentEditPatch(req.body || {}, photo, { normalizeSerial, assignedName });
     if (patch.serialNumber !== undefined && patch.serialNumber !== a.serialNumber) {
+      const item = await Item.findById(a.item).session(session);
+      if (!item) throw new HttpError(404, 'Item not found');
+      await assetAssignmentSerial(item, patch.serialNumber, session);
       await ensureSerialAvailable(patch.serialNumber, a._id, session);
     }
     if (!Object.keys(patch).length) return a;
@@ -85,8 +90,7 @@ router.post('/:id/return', departmentPhoto, asyncHandler(async (req, res) => {
   if(condition!=='Damaged'&&req.file)throw new HttpError(400,'Photo is only needed for damaged returns');
   const row = await withDepartmentPhoto(req,'repairs',photo=>transaction(async session => {
     const a = await active(req.params.id, session);
-    const date = dateOf(req.body.returnDate);
-    if (date < a.issueDate) throw new HttpError(400, 'Return cannot precede issue date');
+    const date = currentReturnDate(req.body.returnDate, a.issueDate);
     const inc = { assignedQuantity: -1, ...(condition === 'Damaged' ? { outOfServiceQuantity: 1 } : condition === 'Lost' ? { totalQuantity: -1 } : {}) };
     const result = await Item.updateOne({ _id: a.item, assignedQuantity: { $gte: 1 }, ...(condition === 'Lost' ? { totalQuantity: { $gte: 1 } } : {}) }, { $inc: inc }, { session });
     if (!result.matchedCount) throw new HttpError(409, 'Stock mismatch; contact administrator');

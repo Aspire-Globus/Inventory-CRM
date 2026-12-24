@@ -59,7 +59,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const t = await Trash.findById(req.params.id);
     if (!t) throw new HttpError(404, 'Not found in Recycle Bin (it may have expired)');
-    if (['Item','Repair','Subscription','User'].includes(t.kind) && req.user.role !== 'Admin') throw new HttpError(403, 'Only administrators can restore this record');
+    if (['Item','Repair','Subscription','User','Employee','Department'].includes(t.kind) && req.user.role !== 'Admin') throw new HttpError(403, 'Only administrators can restore this record');
     if (t.kind === 'Repair' && !(await Item.exists({_id:t.data.item}))) throw new HttpError(409,'Restore the linked inventory item first');
     const Model = MODELS[t.kind];
     if (t.kind === 'Vendor') {

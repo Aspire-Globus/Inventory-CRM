@@ -1,14 +1,4 @@
-/* Automatic alerts (bell + Notifications page, shown to everyone with the Notifications permission):
-
-   1. Low stock — what's on the shelf drops to the item's "Low stock alert at" % of its total or less
-      (default 20%; -1 = never). Sent once; it can alert again only after the stock went back above the level.
-   2. Damaged but not sent — a damaged item has waited REPAIR_REMIND_DAYS (default 3) without being sent
-      for repair (or scrapped). Repeats every REPAIR_REMIND_DAYS until its status changes.
-   3. Repair overdue — an item in repair is past its "Expected back" date (or, with no date, has been away
-      REPAIR_EXPECTED_DAYS, default 14). Repeats every REPAIR_REMIND_DAYS until it comes back.
-
-   Low stock is checked a moment after any stock change; repairs once an hour. Both are light queries. */
-import Item, { IS_LOW_EXPR } from '../models/Item.js';
+// Automatic repair reminders; inventory low-stock alerts are disabled.
 import Repair from '../models/Repair.js';
 import { notify } from './audit.js';
 
@@ -19,52 +9,8 @@ const fmtDay = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', 
 const days = (from) => Math.floor((Date.now() - new Date(from).getTime()) / DAY);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-/* ---------------- 1. Low stock ---------------- */
-export async function checkLowStock() {
-  const low = await Item.find({ status: { $ne: 'Inactive' }, lowStockAlertedAt: null, $expr: IS_LOW_EXPR }).select('-image');
-  if (low.length) {
-    if (low.length > 5) {
-      // Many at once (e.g. the first run after this update): one summary instead of a flood
-      await notify(null, {
-        action: 'low_stock', entity: 'Item', entityName: `${low.length} items`,
-        message: `${low.length} items are running low on stock`,
-        changes: low.slice(0, 15).map((i) => ({ field: i.name, from: `alert at ${i.lowStockPercentLevel}%`, to: `${i.availableQuantity} of ${i.totalQuantity} left (${i.stockPercent}%)` })),
-        meta: { link: '/inventory?status=Low' },
-      });
-    } else {
-      for (const i of low) {
-        const left = i.availableQuantity;
-        await notify(null, {
-          action: 'low_stock', entity: 'Item', entityId: i._id, entityName: i.name,
-          message: left <= 0 ? `${i.name} is out of stock — none left on the shelf` : `${i.name} is running low — only ${left} of ${i.totalQuantity} ${i.unit} left (${i.stockPercent}%)`,
-          changes: [
-            { field: 'On the shelf', from: '—', to: `${left} ${i.unit}` },
-            { field: 'Alert level', from: '—', to: `${i.lowStockPercentLevel}% of total (${i.lowStockLevel} or fewer)` },
-            { field: 'Category', from: '—', to: i.category },
-            { field: 'With employees', from: '—', to: String(i.assignedQuantity) },
-          ],
-          meta: { link: `/inventory?stock=${i._id}` },
-        });
-      }
-    }
-    await Item.updateMany({ _id: { $in: low.map((i) => i._id) } }, { $set: { lowStockAlertedAt: new Date() } }, { timestamps: false });
-  }
-  // Stock back above the level (or item retired): reset, so the next drop alerts again
-  await Item.updateMany(
-    { lowStockAlertedAt: { $ne: null }, $or: [{ status: 'Inactive' }, { $expr: { $not: [IS_LOW_EXPR] } }] },
-    { $unset: { lowStockAlertedAt: 1 } },
-    { timestamps: false }
-  );
-  return low.length;
-}
-
-// Many changes in a row (bulk import, several assignments) -> one check shortly after the last one
-let lowTimer = null;
-export function lowStockSoon() {
-  clearTimeout(lowTimer);
-  lowTimer = setTimeout(() => checkLowStock().catch((e) => console.error('Low-stock check failed:', e.message)), 1500);
-  lowTimer.unref?.();
-}
+export async function checkLowStock() { return 0; }
+export function lowStockSoon() {}
 
 /* ---------------- 2 + 3. Repairs not moving ---------------- */
 export async function checkRepairs() {
@@ -120,8 +66,8 @@ export async function checkRepairs() {
 /** Start the checks: once now, then repairs every hour (no timer for low stock — it follows stock changes). */
 export function startAlerts() {
   const run = () =>
-    Promise.all([checkLowStock(), checkRepairs()])
-      .then(([low, rep]) => (low || rep) && console.log(`Alerts: ${low} low-stock, ${rep} repair reminder(s)`))
+    checkRepairs()
+      .then((rep) => rep && console.log(`Alerts: ${rep} repair reminder(s)`))
       .catch((e) => console.error('Alerts failed:', e.message));
   run();
   setInterval(run, 60 * 60 * 1000).unref();

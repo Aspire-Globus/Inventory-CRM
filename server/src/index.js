@@ -30,7 +30,7 @@ import User from './models/User.js';
 import trashRoutes from './routes/trash.js';
 import notificationRoutes from './routes/notifications.js';
 import exportRoutes from './routes/export.js';
-import { requireAuth, requirePerm, writePerm, forgetUsers, requireUnscoped } from './middleware/auth.js';
+import { requireAuth, requirePerm, writePerm, adminForWrites, inventoryWritePerm, forgetUsers, requireUnscoped } from './middleware/auth.js';
 import swaggerUi from 'swagger-ui-express';
 import { buildSpec } from './docs/openapi.js';
 import { ICON_SVG, swaggerCss } from './docs/brand.js';
@@ -87,17 +87,17 @@ app.get('/api/health', async (req, res) => {
 app.use('/api/auth', authRoutes); // login is public; /me routes check the token themselves
 
 // Everything below needs a logged-in user.
-// Staff + Admin: full access to inventory, employees, departments, assignments (deletes go to the Recycle Bin).
+// Staff reads; granular inventory writes; employee and department writes are Admin-only.
 // User management remains admin-only; notification-enabled accounts can read their own login.
 // Permissions are set per user on the Users page (Administrators always have all of them).
 app.use('/api/subscriptions', requireAuth, requirePerm('subscriptionsView'), subscriptionRoutes);
-app.use('/api/items', requireAuth, requireUnscoped, writePerm('inventory'), itemRoutes);
-app.use('/api/categories', requireAuth, requireUnscoped, writePerm('inventory'), categoryRoutes);
-app.use('/api/employees', requireAuth, requireUnscoped, writePerm('employees'), employeeRoutes);
-app.use('/api/departments', requireAuth, requireUnscoped, writePerm('departments'), departmentRoutes);
+app.use('/api/items', requireAuth, requireUnscoped, inventoryWritePerm, itemRoutes);
+app.use('/api/categories', requireAuth, requireUnscoped, inventoryWritePerm, categoryRoutes);
+app.use('/api/employees', requireAuth, requireUnscoped, adminForWrites, employeeRoutes);
+app.use('/api/departments', requireAuth, requireUnscoped, adminForWrites, departmentRoutes);
 app.use('/api/assignments', requireAuth, requireUnscoped, writePerm('assignments'), assignmentRoutes);
 app.use('/api/department-assignments', requireAuth, requireUnscoped, writePerm('assignments'), departmentAssignmentRoutes);
-app.use('/api/repairs', requireAuth, requireUnscoped, writePerm('inventory'), repairRoutes);
+app.use('/api/repairs', requireAuth, requireUnscoped, writePerm('inventoryEdit'), repairRoutes);
 app.use('/api/search', requireAuth, requireUnscoped, searchRoutes); // global search (top bar)
 app.use('/api/crm', requireAuth, requireUnscoped, crmRoutes); // employees & departments from the CRM: status / sync / preview
 app.use('/api/reports', requireAuth, requireUnscoped, reportRoutes);

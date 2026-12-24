@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import ConfigurationForm from '../components/ConfigurationForm.jsx';
 import Icon from '../components/Icons.jsx';
 import ReturnForm from '../components/ReturnForm.jsx';
 import { ReportDamageForm } from '../components/RepairForms.jsx';
@@ -16,17 +15,16 @@ import { tw } from '../components/tw.js';
 
 export default function EmployeeDetail() {
   const { id } = useParams();
-  const { can } = useAuth();
+  const { can, isAdmin } = useAuth();
   const crm = useCrm();
   const categories = useCategories();
-  const canManage = can('employees') && !crm.enabled; // edited in the CRM when the link is on
+  const canManage = isAdmin && !crm.enabled; // edited in the CRM when the link is on
   const canDelete = canManage && can('delete');
   const navigate = useNavigate();
   const [tab, setTab] = useState('assigned');
-  const [editingConfig, setEditingConfig] = useState(null);
   const [returning, setReturning] = useState(null);
   const [damaging, setDamaging] = useState(null); // report damage / loss for one of this employee's items
-  const canRepair = can('inventory');
+  const canRepair = can('inventoryEdit');
   const [editing, setEditing] = useState(false);
   const { data, loading, error, reload } = useAsync(() => api.employee(id), [id]);
 
@@ -125,11 +123,6 @@ export default function EmployeeDetail() {
                       <td>{a.category}</td>
                       <td className="text-muted text-[12.5px] max-w-[300px]">
                         <div>{configuration(a)}</div>
-                        {canRepair && a.item?._id && a.item.status !== 'Inactive' && (
-                          <button type="button" className="mt-1 border-0 bg-transparent p-0 text-brand font-medium cursor-pointer hover:underline inline-flex items-center gap-1" onClick={() => setEditingConfig(a)}>
-                            <Icon name="edit" size={13} /> Edit Configuration
-                          </button>
-                        )}
                       </td>
                       <td className="text-right tabular-nums font-semibold">
                         {a.outstandingQuantity}
@@ -211,12 +204,7 @@ export default function EmployeeDetail() {
           ))}
       </section>
 
-      {editingConfig && (
-        <Modal title="Edit Item Configuration" width={680} onClose={() => setEditingConfig(null)}>
-          <ConfigurationForm key={editingConfig._id} item={editingConfig.item} assignment={can('assignments') ? editingConfig : null} onSerialSaved={reload} onCancel={() => setEditingConfig(null)} onSaved={() => { setEditingConfig(null); reload(); }} />
-        </Modal>
-      )}
-      {damaging && (
+      {damaging && canRepair && (
         <Modal title="Mark as damaged or lost" onClose={() => setDamaging(null)} width={500}>
           <ReportDamageForm assignment={damaging} onCancel={() => setDamaging(null)} onDone={() => { setDamaging(null); reload(); }} />
         </Modal>

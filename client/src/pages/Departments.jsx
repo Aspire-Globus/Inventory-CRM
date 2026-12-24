@@ -46,9 +46,9 @@ function DepartmentForm({ initial, onSaved, onCancel }) {
 
 export default function Departments() {
   const toast = useToast();
-  const { can } = useAuth();
+  const { can, isAdmin } = useAuth();
   const crm = useCrm(); // CRM link on -> departments come from the CRM
-  const canManage = can('departments') && !crm.enabled;
+  const canManage = isAdmin && !crm.enabled;
   const canDelete = canManage && can('delete');
   const navigate = useNavigate();
   const [modal, setModal] = useState(null);

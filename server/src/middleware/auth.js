@@ -1,3 +1,4 @@
+import { inventoryWritePermission } from '../services/inventoryPermissions.js';
 import { isScoped } from '../services/ticketAccess.js';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
@@ -48,7 +49,7 @@ export function requireAdmin(req, res, next) {
 
 // Staff can read; only Admin can create / edit / delete
 export function adminForWrites(req, res, next) {
-  if (req.method === 'GET') return next();
+  if (req.method === 'GET' || req.method === 'HEAD') return next();
   return requireAdmin(req, res, next);
 }
 
@@ -58,11 +59,19 @@ export const requirePerm = (perm) => (req, res, next) =>
 
 // Reading is open to every logged-in user; changes need `perm`; deletes also need "delete"
 export const writePerm = (perm) => (req, res, next) => {
-  if (req.method === 'GET') return next();
+  if (req.method === 'GET' || req.method === 'HEAD') return next();
   if (!req.user?.can(perm)) return next(new HttpError(403, 'You do not have permission to change this'));
   if (req.method === 'DELETE' && !req.user.can('delete')) return next(new HttpError(403, 'You do not have permission to delete'));
   next();
 };
+
+export function inventoryWritePerm(req, res, next) {
+  const perm = inventoryWritePermission(req.method);
+  if (!perm) return next();
+  if (!req.user?.can(perm)) return next(new HttpError(403, 'You do not have permission to ' + (perm === 'inventoryAdd' ? 'add inventory' : 'edit inventory')));
+  if (req.method === 'DELETE' && !req.user.can('delete')) return next(new HttpError(403, 'You do not have permission to delete'));
+  next();
+}
 
 export function requireUnscoped(req,res,next) {
   if (isScoped(req.user)) return next(new HttpError(403,'This account only has access to its assigned departments.'));

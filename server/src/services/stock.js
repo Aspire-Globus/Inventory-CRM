@@ -6,7 +6,7 @@ import Assignment, { statusFor } from '../models/Assignment.js';
 import Activity from '../models/Activity.js';
 import Department from '../models/Department.js';
 import { crmEnabled, employeeByCode } from './crm.js';
-import { normalizeSerial, ensureSerialAvailable, serialConflict } from './serials.js';
+import { normalizeSerial, assetAssignmentSerial, ensureSerialAvailable, serialConflict } from './serials.js';
 import { HttpError, toInt } from '../utils/http.js';
 
 /**
@@ -20,7 +20,7 @@ import { HttpError, toInt } from '../utils/http.js';
  * If the ID doesn't exist yet, create the employee (employees are added from
  * the Assign screen — there is no separate "Add Employee" step).
  */
-async function resolveEmployee({ employeeId, employeeCode, employeeName, departmentId, designation, location }) {
+async function resolveEmployee({ employeeId, employeeCode, employeeName, departmentId, designation, location, allowCreateEmployee = false }) {
   if (employeeId) {
     const emp = await Employee.findById(employeeId).populate('department');
     if (!emp) throw new HttpError(404, 'Employee not found');
@@ -47,6 +47,7 @@ async function resolveEmployee({ employeeId, employeeCode, employeeName, departm
     return { employee: existing, created: false };
   }
 
+  if (!allowCreateEmployee) throw new HttpError(403, 'Only administrators can add employees');
   const name = String(employeeName || '').trim();
   if (!name) throw new HttpError(400, 'Employee name is required for a new Employee ID');
   const emp = await Employee.create({
@@ -63,12 +64,12 @@ async function resolveEmployee({ employeeId, employeeCode, employeeName, departm
 export async function assignItem({ itemId, quantity, issueDate, notes, serialNumber, transferredFrom, ...who }) {
   const qty = toInt(quantity, 'Quantity');
   if (qty !== 1) throw new HttpError(400, 'Assign one unit per unique serial number');
-  const serial = normalizeSerial(serialNumber);
-  await ensureSerialAvailable(serial);
 
   // Check stock before creating any new employee record
   const check = await Item.findById(itemId);
   if (!check) throw new HttpError(404, 'Item not found');
+  const serial = await assetAssignmentSerial(check, serialNumber);
+  await ensureSerialAvailable(serial);
   if (check.status === 'Inactive') throw new HttpError(400, `${check.name} is Inactive — make it Active before assigning it`);
   if (check.availableQuantity < qty)
     throw new HttpError(400, `Only ${check.availableQuantity} ${check.unit} of ${check.name} available`);
@@ -127,7 +128,7 @@ export async function assignItem({ itemId, quantity, issueDate, notes, serialNum
   }
 }
 
-export async function returnItem({ assignmentId, quantity, returnDate, condition, notes, transfer }) {
+export async function returnItem({ assignmentId, quantity, returnDate, condition, notes, transfer }, session = null) {
   const qty = toInt(quantity, 'Return quantity');
   const entry = {
     quantity: qty,
@@ -141,19 +142,20 @@ export async function returnItem({ assignmentId, quantity, returnDate, condition
   const assignment = await Assignment.findOneAndUpdate(
     { _id: assignmentId, $expr: { $gte: [{ $subtract: ['$quantity', '$returnedQuantity'] }, qty] } },
     { $inc: { returnedQuantity: qty, ...(transfer && { transferredQuantity: qty }) }, $push: { returns: entry } },
-    { new: true }
+    { new: true, session, runValidators:true }
   );
   if (!assignment) {
-    const exists = await Assignment.findById(assignmentId);
+    const exists = await Assignment.findById(assignmentId).session(session);
     if (!exists) throw new HttpError(404, 'Assignment not found');
     throw new HttpError(400, `Employee only holds ${exists.outstandingQuantity} of this item`);
   }
 
-  // Stock back first, then the status — plain updates, so nothing can leave a half-finished return
-  await Item.updateOne({ _id: assignment.item }, { $inc: { assignedQuantity: -qty } });
+  // API return/report callers supply a session; the return and stock changes commit together.
+  const result = await Item.updateOne({ _id: assignment.item, assignedQuantity: { $gte: qty } }, { $inc: { assignedQuantity: -qty } }, { session });
+  if (!result.matchedCount) throw new HttpError(409, 'Asset assignment counts do not match; contact administrator');
   assignment.status = statusFor(assignment);
-  await Assignment.updateOne({ _id: assignment._id }, { $set: { status: assignment.status } });
-  await Activity.create({
+  await Assignment.updateOne({ _id: assignment._id }, { $set: { status: assignment.status } }, { session });
+  await Activity.create([{
     type: 'RETURN',
     item: assignment.item,
     itemName: assignment.itemName,
@@ -165,7 +167,7 @@ export async function returnItem({ assignmentId, quantity, returnDate, condition
     quantity: qty,
     notes: [entry.condition !== 'Good' ? entry.condition : '', entry.notes].filter(Boolean).join(' — '),
     date: entry.returnDate,
-  });
+  }], { session });
   return assignment;
 }
 

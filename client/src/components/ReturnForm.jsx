@@ -14,11 +14,13 @@ export default function ReturnForm({ assignment, onDone, onCancel }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    if (form.returnDate !== today()) return toast('Return date must be today', 'error');
     if (form.condition === 'Damaged' && !dmg.photo) return toast('Add a photo of the damage', 'error');
     setSaving(true);
     try {
       const bad = form.condition !== 'Good';
-      await api.returnItem(assignment._id, { ...form, ...(bad && dmg), notes: bad ? dmg.description : form.notes, quantity: Number(form.quantity) });
+      await api.returnItem(assignment._id, { ...form, ...(bad && dmg), ...(form.condition === 'Lost' && { damageType: '', photo: '' }), notes: bad ? dmg.description : form.notes, quantity: Number(form.quantity) });
       toast(
         form.condition === 'Good' ? `${form.quantity} × ${assignment.itemName} returned to stock`
           : form.condition === 'Lost' ? `${form.quantity} × ${assignment.itemName} written off as lost`
@@ -45,7 +47,7 @@ export default function ReturnForm({ assignment, onDone, onCancel }) {
           <input type="number" min="1" max={outstanding} step="1" value={form.quantity} onChange={set('quantity')} required />
         </Field>
         <Field label="Return Date" required>
-          <input type="date" value={form.returnDate} onChange={set('returnDate')} max={today()} required />
+          <input type="date" value={form.returnDate} onChange={set('returnDate')} min={today()} max={today()} required />
         </Field>
       </div>
       <div className="flex flex-col gap-1.5">

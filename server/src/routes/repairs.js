@@ -13,7 +13,9 @@ import { repairPhoto } from '../middleware/upload.js';
 import { DEFAULT_ITEM_IMAGE } from '../utils/urls.js';
 import { asyncHandler, escapeRegex, fmtDay, HttpError, pageParams, paged } from '../utils/http.js';
 
-// Mounted at /api/repairs behind requireAuth + writePerm('inventory')
+// Mounted at /api/repairs behind requireAuth + writePerm('inventoryEdit')
+import { assetTransaction } from '../services/assetTransaction.js';
+import { currentReturnDate } from '../services/returnDate.js';
 const router = Router();
 
 const TABS = {
@@ -259,17 +261,23 @@ router.post(
     const { assignmentId, itemId, quantity } = req.body;
     const lost = req.body.lost === true || req.body.lost === 'true'; // "false" (text) must NOT count as lost
     details(req.body, { needPhoto: !lost }); // photo required for damage
-    let repair;
-    if (assignmentId) {
-      const a = await returnItem({
-        assignmentId, quantity, returnDate: req.body.date, condition: lost ? 'Lost' : 'Damaged',
-        notes: req.body.description || (lost ? 'Reported lost' : 'Reported damaged'),
-      });
-      repair = await recordFromReturn(a, a.returns[a.returns.length - 1], req.body);
-    } else if (itemId) {
-      repair = await recordFromStock({ ...req.body, itemId, lost: !!lost });
-    } else throw new HttpError(400, 'Send assignmentId (item with an employee) or itemId (office stock)');
-
+    const repair = await assetTransaction(async session => {
+      if (assignmentId) {
+        const before = await Assignment.findById(assignmentId).session(session);
+        if (!before) throw new HttpError(404, 'Assignment not found');
+        const date = currentReturnDate(req.body.date, before.issueDate);
+        const a = await returnItem({
+          assignmentId, quantity, returnDate: date, condition: lost ? 'Lost' : 'Damaged',
+          notes: req.body.description || (lost ? 'Reported lost' : 'Reported damaged'),
+        }, session);
+        return recordFromReturn(a, a.returns[a.returns.length - 1], req.body, session);
+      }
+      if (itemId) {
+        const date = currentReturnDate(req.body.date);
+        return recordFromStock({ ...req.body, date, itemId, lost }, session);
+      }
+      throw new HttpError(400, 'Select an assigned asset or an asset in store');
+    });
     const who = repair.employeeName ? `${repair.employeeName} (${repair.employeeCode})` : 'office stock';
     await notify(req, {
       action: lost ? 'lost' : 'damaged', entity: 'Repair', entityId: repair._id, entityName: repair.itemName,

@@ -215,7 +215,9 @@ function CategoryForm({ initial, onSaved, onCancel }) {
 export default function Categories() {
   const toast = useToast();
   const { can } = useAuth();
-  const canDelete = can('delete');
+  const canAdd = can('inventoryAdd');
+  const canEdit = can('inventoryEdit');
+  const canDelete = canEdit && can('delete');
   const navigate = useNavigate();
   // Open the Inventory page with "Add Inventory Item" open and this category already chosen
   const addItemIn = (name) => navigate(`/inventory?add=${encodeURIComponent(name)}`);
@@ -243,16 +245,16 @@ export default function Categories() {
           <Link to="/inventory" className="text-[13px]">← Inventory</Link>
           <h1>Inventory Categories</h1>
         </div>
-        <div className="flex gap-2.5 flex-wrap">
+        {canAdd && <div className="flex gap-2.5 flex-wrap">
           <button className={tw.btn} onClick={() => setImporting(true)}>
             <Icon name="upload" size={18} /> Import
           </button>
           <button className={tw.btnPrimary} onClick={() => setModal({ cat: null })}>
             <Icon name="plus" size={18} /> Add Category
           </button>
-        </div>
+        </div>}
       </div>
-      {importing && (
+      {importing && canAdd && (
         <Modal title="Import from Excel / CSV" onClose={() => setImporting(false)} width={760}>
           <Suspense fallback={<div className="text-muted text-[13px]">Loading…</div>}>
             <ImportDialog initialKind="categories" onDone={reload} onClose={() => setImporting(false)} />
@@ -284,7 +286,7 @@ export default function Categories() {
               </thead>
               <tbody>
                 {list.map((c) => (
-                  <tr key={c._id} className="clickable" onClick={() => setModal({ cat: c })}>
+                  <tr key={c._id} className={canEdit ? "clickable" : ""} onClick={canEdit ? () => setModal({ cat: c }) : undefined}>
                     <td>
                       <span className={tw.itemCell}>
                         <Icon name={c.icon} size={20} className="text-brand" />
@@ -299,8 +301,8 @@ export default function Categories() {
                     <td className="text-right" onClick={(e) => e.stopPropagation()}>
                       <ActionMenu
                         actions={[
-                          { label: 'Add inventory item', icon: 'plus', onClick: () => addItemIn(c.name) },
-                          { label: 'Edit', icon: 'edit', onClick: () => setModal({ cat: c }) },
+                          canAdd && { label: 'Add inventory item', icon: 'plus', onClick: () => addItemIn(c.name) },
+                          canEdit && { label: 'Edit', icon: 'edit', onClick: () => setModal({ cat: c }) },
                           canDelete && { label: 'Delete', icon: 'trash', danger: true, onClick: () => remove(c) },
                         ]}
                       />
@@ -313,7 +315,7 @@ export default function Categories() {
         )}
       </section>
 
-      {modal?.created && (
+      {modal?.created && canAdd && (
         <Modal title="Category added" onClose={() => setModal(null)} width={480}>
           <div className="flex flex-col items-center gap-3 py-2 text-center">
             <div className="grid place-items-center w-12 h-12 rounded-full bg-ok-soft text-ok"><Icon name="check" size={26} /></div>
@@ -328,7 +330,7 @@ export default function Categories() {
           </div>
         </Modal>
       )}
-      {modal && !modal.created && (
+      {modal && !modal.created && (modal.cat ? canEdit : canAdd) && (
         <Modal title={modal.cat ? `Edit Category — ${modal.cat.name}` : 'Add Category'} onClose={() => setModal(null)} width={820}>
           <CategoryForm
             initial={modal.cat}

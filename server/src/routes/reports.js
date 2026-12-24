@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import Item, { AVAILABLE_EXPR, IS_LOW_EXPR, DEFAULT_LOW_PERCENT } from '../models/Item.js';
+import Item, { AVAILABLE_EXPR, IS_LOW_EXPR } from '../models/Item.js';
 import Employee from '../models/Employee.js';
 import Department from '../models/Department.js';
 import Assignment, { CLOSED } from '../models/Assignment.js';
@@ -8,12 +8,11 @@ import { asyncHandler, pageParams, paged, pageArray } from '../utils/http.js';
 
 const router = Router();
 
-const LOW_PERCENT = DEFAULT_LOW_PERCENT; // default: running low at 20% of total or less; each item can set its own %
+const LOW_PERCENT = -1; // default: running low at 20% of total or less; each item can set its own %
 
 router.get(
   '/dashboard',
   asyncHandler(async (req, res) => {
-    const LOW = { status: { $ne: 'Inactive' }, $expr: IS_LOW_EXPR };
     const [byCategory, totals, employees, departments, activeAssignments, recent, lowStock, lowStockCount] = await Promise.all([
       Item.aggregate([
         { $match: { status: { $ne: 'Inactive' } } }, // retired (Inactive) items are not counted as stock
@@ -29,11 +28,8 @@ router.get(
       Department.countDocuments(),
       Assignment.countDocuments({ status: { $nin: CLOSED } }),
       Activity.find({ type: { $in: ['ASSIGN', 'RETURN'] } }).sort({ date: -1, createdAt: -1 }).limit(8).lean(),
-      // Lowest first: fewest on the shelf, then the smallest % of total (pictures not needed here)
-      Item.find(LOW).select('-image').then((list) =>
-        list.sort((a, b) => a.availableQuantity - b.availableQuantity || a.stockPercent - b.stockPercent || a.name.localeCompare(b.name)).slice(0, 10)
-      ),
-      Item.countDocuments(LOW),
+      Promise.resolve([]),
+      Promise.resolve(0),
     ]);
     const t = totals[0] || { total: 0, assigned: 0, repair: 0, items: 0 };
     const available = t.total - t.assigned - (t.repair || 0);

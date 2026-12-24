@@ -43,12 +43,12 @@ router.get(
       },
       {
         type: 'items', label: 'Inventory',
-        filter: any('name', 'brand', 'model', 'category', 'subCategory', 'vendor', 'description'),
+        filter: any('name', 'serialNumber', 'brand', 'model', 'category', 'subCategory', 'vendor', 'description'),
         model: Item,
         find: (f) => Item.find(f).select('-image').sort({ name: 1 }),
         map: (i) => ({
           id: i._id, title: i.name,
-          subtitle: [i.category, i.subCategory, `${i.availableQuantity} of ${i.totalQuantity} available`].filter(Boolean).join(' · '),
+          subtitle: [i.category, i.subCategory, i.serialNumber, `${i.availableQuantity} of ${i.totalQuantity} available`].filter(Boolean).join(' · '),
           badge: i.status === 'Inactive' ? 'Inactive' : '', link: `/inventory?open=${i._id}`,
         }),
         more: `/inventory?search=${encodeURIComponent(q)}`,

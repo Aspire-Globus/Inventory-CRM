@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import Icon from './Icons.jsx';
 import { useToast } from './ui.jsx';
@@ -32,6 +33,7 @@ const ago = (d) => {
 /** "Synced from the CRM · 5 min ago · [Sync now]" bar. Shows nothing when the CRM link is off. */
 export function CrmBar({ onSynced }) {
   const crm = useCrm();
+  const { isAdmin } = useAuth();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   if (!crm.enabled) return null;
@@ -63,9 +65,9 @@ export function CrmBar({ onSynced }) {
           {failed ? <span className="text-warn font-semibold">Last sync failed: {crm.lastError}</span> : <>Last synced {ago(crm.lastOk)}{crm.counts ? ` · ${crm.counts.crmEmployees} employees · ${crm.counts.departments} departments` : ''}</>}
         </span>
       </span>
-      <button className={tw.btnSm} onClick={sync} disabled={busy || crm.running}>
+      {isAdmin && <button className={tw.btnSm} onClick={sync} disabled={busy || crm.running}>
         <Icon name="refresh" size={14} /> {busy || crm.running ? 'Syncing…' : 'Sync now'}
-      </button>
+      </button>}
     </div>
   );
 }

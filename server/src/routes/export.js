@@ -66,10 +66,10 @@ const EXPORTS = {
     const items = await Item.find(q.status && q.status !== 'all' ? { status: q.status === 'Inactive' ? 'Inactive' : { $ne: 'Inactive' } } : {})
       .select('-image').sort({ category: 1, name: 1 });
     return items.map((i) => ({
-      id: String(i._id), name: i.name, category: i.category, subCategory: i.subCategory || '', brand: i.brand || '', model: i.model || '',
+      id: String(i._id), name: i.name, serialNumber: i.serialNumber || '', category: i.category, subCategory: i.subCategory || '', brand: i.brand || '', model: i.model || '',
       specs: Object.entries(i.specs instanceof Map ? Object.fromEntries(i.specs) : i.specs || {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('; '),
       total: i.totalQuantity, withEmployees: i.assignedQuantity, damagedOrInRepair: i.outOfServiceQuantity || 0, available: i.availableQuantity,
-      percentAvailable: i.stockPercent, runningLow: i.isLowStock, unit: i.unit, unitPrice: i.unitPrice ?? '',
+      percentAvailable: i.stockPercent, unit: i.unit, unitPrice: i.unitPrice ?? '',
       vendor: i.vendor || '', purchaseDate: day(i.purchaseDate), warrantyUntil: day(i.warrantyUntil), status: i.status || 'Active',
       createdAt: day(i.createdAt),
     }));

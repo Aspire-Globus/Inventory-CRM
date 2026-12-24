@@ -8,11 +8,11 @@ const router = Router();
 // Is the CRM link on, and how did the last sync go? (the web app uses this to hide Add / Edit / Delete)
 router.get('/status', (req, res) => res.json({ ...crmState, enabled: crmEnabled(), running: crmState.running }));
 
-// Sync now (needs the "employees" permission)
+// Sync now (Administrator only)
 router.post(
   '/sync',
   asyncHandler(async (req, res) => {
-    if (!req.user.can('employees')) throw new HttpError(403, 'You need the Employees permission to sync');
+    if (req.user.role !== 'Admin') throw new HttpError(403, 'Only administrators can sync employees and departments');
     if (!crmEnabled()) throw new HttpError(400, 'CRM link is off — set CRM_BASE_URL and SERVICE_API_KEY on the server');
     const counts = await syncFromCrm().catch((err) => { throw new HttpError(502, err.message); });
     res.json({ ok: true, counts, lastOk: crmState.lastOk });

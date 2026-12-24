@@ -1,6 +1,6 @@
 import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import mongoose from 'mongoose';
-import { normalizeSerial, ensureSerialAvailable, serialConflict } from '../services/serials.js';
+import { normalizeSerial, ensureSerialAvailable, serialConflict, inventorySerial, assetQuantity, assetAssignmentSerial, ensureInventorySerial } from '../services/serials.js';
 import { Router } from 'express';
 import Repair, { OPEN_REPAIR } from '../models/Repair.js';
 import { requireAdmin } from '../middleware/auth.js';
@@ -26,8 +26,8 @@ const cleanup = (fn) => async (req, res, next) => {
 };
 
 const ITEM_FIELDS = [
-  ['name', 'Name'], ['category', 'Category'], ['subCategory', 'Sub-category'], ['brand', 'Brand'], ['model', 'Model'],
-  ['specs', 'Specifications'], ['totalQuantity', 'Total quantity'], ['unit', 'Unit'], ['unitPrice', 'Unit price'], ['lowStockPercent', 'Low stock alert at', (v) => (v == null ? 'Default' : v < 0 ? 'Off' : `${v}% of total`)],
+  ['serialNumber', 'Serial Number'], ['name', 'Name'], ['category', 'Category'], ['subCategory', 'Sub-category'], ['brand', 'Brand'], ['model', 'Model'],
+  ['specs', 'Specifications'], ['totalQuantity', 'Total quantity'], ['unit', 'Unit'], ['unitPrice', 'Unit price'],
   ['vendor', 'Vendor'], ['purchaseDate', 'Purchase date'], ['warrantyUntil', 'Warranty until'],
   ['description', 'Description'], ['image', 'Image', (v) => (v ? 'Image' : '—')], ['status', 'Status'],
 ];
@@ -47,63 +47,10 @@ const pick = (b) => ({
   purchaseDate: b.purchaseDate === undefined ? undefined : b.purchaseDate || null,
   warrantyUntil: b.warrantyUntil === undefined ? undefined : b.warrantyUntil || null,
   unitPrice: b.unitPrice === '' || b.unitPrice == null ? undefined : Number(b.unitPrice),
-  lowStockPercent: lowPercent(b.lowStockPercent),
-  // Setting the % replaces the older count setting
-  lowStockAt: b.lowStockPercent !== undefined && b.lowStockPercent !== '' ? null : lowLevel(b.lowStockAt),
   description: b.description,
   image: b.image,
   status: ['Active', 'Inactive'].includes(b.status) ? b.status : undefined,
 });
-
-// Low-stock %: 0–100 (alert when on the shelf is this % of the total or less), or -1 / "off" = never.
-function lowPercent(v) {
-  if (v === undefined || v === null || v === '') return undefined;
-  if (v === 'off' || v === false) return -1;
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < -1 || n > 100) throw new HttpError(400, 'Low stock alert must be a percent from 0 to 100, or -1 for no alert');
-  return Math.round(n);
-}
-
-// Older low-stock level (count): whole number 0+, or -1 / "off" = never alert. Empty = keep / default.
-function lowLevel(v) {
-  if (v === undefined || v === null || v === '') return undefined;
-  if (v === 'off' || v === false) return -1;
-  const n = Number(v);
-  if (!Number.isInteger(n) || n < -1) throw new HttpError(400, 'Low stock alert must be a whole number (0 or more), or -1 for no alert');
-  return n;
-}
-
-/* Same item = same category, sub-category and brand, the same model (or the same name), and the same specs.
-   Letter case and extra spaces don't matter. An item like this can't be added twice:
-   add stock to the existing one (or edit it) instead. */
-const norm = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-function sameSpecs(a = {}, b = {}) {
-  const x = a instanceof Map ? Object.fromEntries(a) : a || {};
-  const y = b instanceof Map ? Object.fromEntries(b) : b || {};
-  const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
-  return [...keys].every((k) => norm(x[k]) === norm(y[k]));
-}
-export async function findDuplicate(data, excludeId, session = null) {
-  if (!data.category || !data.name) return null;
-  const list = await Item.find({ category: { $regex: `^${escapeRegex(String(data.category).trim())}$`, $options: 'i' }, ...(excludeId && { _id: { $ne: excludeId } }) })
-    .select('-image').session(session).lean();
-  return list.find(
-    (i) =>
-      norm(i.subCategory) === norm(data.subCategory) &&
-      norm(i.brand) === norm(data.brand) &&
-      ((norm(data.model) && norm(i.model) === norm(data.model)) || norm(i.name) === norm(data.name)) &&
-      sameSpecs(i.specs, data.specs)
-  ) || null;
-}
-function duplicateError(dup) {
-  const avail = dup.totalQuantity - dup.assignedQuantity - (dup.outOfServiceQuantity || 0);
-  return new HttpError(
-    409,
-    `"${dup.name}" already exists in inventory (Total ${dup.totalQuantity}, ${avail} available${dup.status === 'Inactive' ? ', Inactive' : ''}). ` +
-      `Add stock to it or edit it instead of adding it again.`,
-    { duplicateId: dup._id, duplicateName: dup.name }
-  );
-}
 
 // Unit price is required: on create always; on edit whenever it is sent (it can't be cleared)
 function checkPrice(b, creating) {
@@ -137,7 +84,7 @@ router.get(
     else if (status === 'Low') Object.assign(filter, { status: { $ne: 'Inactive' }, $expr: IS_LOW_EXPR }); // running low (each item's own level)
     if (search) {
       const rx = { $regex: escapeRegex(search), $options: 'i' };
-      filter.$or = [{ name: rx }, { brand: rx }, { model: rx }, { subCategory: rx }];
+      filter.$or = [{ name: rx }, { serialNumber: rx }, { brand: rx }, { model: rx }, { subCategory: rx }];
     }
     const p = pageParams(req.query);
     // All four queries run at the same time: one wait for the database instead of three in a row
@@ -225,13 +172,12 @@ router.post(
   '/',
   itemForm,
   asyncHandler(cleanup(async (req, res) => {
-    const total = Number(req.body.totalQuantity);
-    if (!Number.isInteger(total) || total < 0) throw new HttpError(400, 'Total quantity must be a whole number');
+    const total = assetQuantity(req.body.totalQuantity);
+    const serialNumber = inventorySerial(req.body.serialNumber);
     checkPrice(req.body, true);
     await checkCategory(req.body.category ?? '');
-    const dup = await findDuplicate(pick(req.body));
-    if (dup) throw duplicateError(dup); // never two rows for the same item
-    const item = await Item.create({ ...pick(req.body), totalQuantity: total, assignedQuantity: 0 });
+    await ensureInventorySerial(serialNumber);
+    const item = await Item.create({ ...pick(req.body), serialNumber, totalQuantity: total, assignedQuantity: 0 });
     await Activity.create({ type: 'STOCK_ADD', item: item._id, itemName: item.name, quantity: total, notes: 'Item created' });
     await notify(req, {
       action: 'created', entity: 'Item', entityId: item._id, entityName: item.name,
@@ -262,15 +208,13 @@ router.put(
           if (!item || item.status === 'Inactive') throw new HttpError(400, 'Item is unavailable or inactive');
           assignment = await Assignment.findOne({ _id: assignmentId, item: item._id }).session(session);
           if (!assignment || assignment.quantity !== 1 || assignment.returnedQuantity >= assignment.quantity || (assignment.serialNumbers || []).length > 1 || CLOSED.includes(assignment.status)) throw new HttpError(409, 'Assignment is closed or cannot be edited');
+          await assetAssignmentSerial(item, serialNumber, session);
           await ensureSerialAvailable(serialNumber, assignment._id, session);
           const before = plain(item);
           const update = {};
           for (const key of ['name', 'subCategory', 'brand', 'model', 'specs']) {
             if (req.body[key] !== undefined) update[key] = req.body[key];
           }
-          const candidate = { ...before, ...update };
-          const dup = await findDuplicate(candidate, item._id, session);
-          if (dup) throw duplicateError(dup);
           beforeSerial = assignment.serialNumber || (assignment.serialNumbers || []).join(', ');
           updated = await Item.findByIdAndUpdate(item._id, { $set: update }, { new: true, runValidators: true, session });
           await Assignment.updateOne({ _id: assignment._id }, { $set: { serialNumber }, $unset: { serialNumbers: 1 } }, { session, runValidators: true });
@@ -306,31 +250,18 @@ router.put(
     const update = pick(req.body);
     Object.keys(update).forEach((k) => update[k] === undefined && delete update[k]);
     if (update.category !== before.category) await checkCategory(update.category);
-    // Editing must not turn this item into a copy of another one
-    const dup = await findDuplicate({ ...before, ...update, specs: update.specs ?? before.specs }, item._id);
-    if (dup) throw duplicateError(dup);
-
-    if (req.body.totalQuantity !== undefined) {
-      const total = Number(req.body.totalQuantity);
-      if (!Number.isInteger(total) || total < 0) throw new HttpError(400, 'Total quantity must be a whole number');
-      // Guarded update: total can never drop below what is currently assigned
-      const updated = await Item.findOneAndUpdate(
-        { _id: item._id, $expr: { $lte: [{ $add: ['$assignedQuantity', { $ifNull: ['$outOfServiceQuantity', 0] }] }, total] } },
-        { $set: { ...update, totalQuantity: total } },
-        { new: true, runValidators: true }
-      );
-      if (!updated) throw new HttpError(400, `Total cannot be less than assigned + in repair (${item.assignedQuantity + (item.outOfServiceQuantity || 0)})`);
-      if (total !== item.totalQuantity) {
-        await Activity.create({
-          type: 'STOCK_UPDATE',
-          item: item._id,
-          itemName: updated.name,
-          quantity: total - item.totalQuantity,
-          notes: `Total changed ${item.totalQuantity} → ${total}`,
-        });
+    if (req.body.totalQuantity !== undefined && Number(req.body.totalQuantity) !== item.totalQuantity)
+      throw new HttpError(400, 'Inventory quantity cannot be changed. Register a new asset instead.');
+    if (req.body.serialNumber !== undefined) {
+      const serial = inventorySerial(req.body.serialNumber);
+      if (item.serialNumber && item.serialNumber !== serial)
+        throw new HttpError(400, 'Registered serial numbers cannot be changed');
+      if (!item.serialNumber) {
+        if (item.totalQuantity !== 1 || item.assignedQuantity || item.outOfServiceQuantity)
+          throw new HttpError(400, 'Legacy stock must be reconciled before registering a serial number');
+        await ensureInventorySerial(serial);
+        update.serialNumber = serial;
       }
-      await report(updated);
-      return res.json(updated);
     }
     const updated = await Item.findByIdAndUpdate(item._id, { $set: update }, { new: true, runValidators: true });
     await report(updated);
@@ -343,23 +274,24 @@ router.put(
    POST /api/items/import
    { rows: [{ name, category, subCategory, brand, model, totalQuantity, unit, unitPrice, vendor,
               purchaseDate, warrantyUntil, description, specs: { "<field label or key>": "value" }, row }],
-     duplicates: 'skip' | 'addStock',   // an item with the same name already exists
+     duplicates: 'skip',   // skip existing serial numbers
      dryRun: true }                     // true = only check, save nothing (preview)
-   Each row gets a result: created / updated (stock added) / skipped / error, with the reason. */
+   Each row gets a result: created / skipped / error, with the reason. */
 router.post(
   '/import',
   asyncHandler(async (req, res) => {
     const { rows, dryRun } = importRows(req.body);
-    const addStock = req.body.duplicates === 'addStock';
-    const [cats, existing] = await Promise.all([Category.find().lean(), Item.find().select('name totalQuantity unit').lean()]);
+    if (req.body.duplicates === 'addStock') throw new HttpError(400, 'Stock addition is disabled');
+    await Item.init();
+    const [cats, existing] = await Promise.all([Category.find().lean(), Item.find().select('serialNumber').lean()]);
     const catBy = new Map(cats.map((c) => [c.name.toLowerCase(), c]));
-    const itemBy = new Map(existing.map((i) => [i.name.toLowerCase(), i]));
+    const itemBy = new Map(existing.filter(i => i.serialNumber).map((i) => [i.serialNumber.toLowerCase(), i]));
 
     const results = [];
-    const creates = new Map(); // lower name -> doc to insert (same name twice in the file = one item, quantities added)
-    const stockAdds = new Map(); // existing item id -> { item, qty }
+    const creates = new Map(); // serial number -> distinct asset
 
-    rows.forEach((r, i) => {
+
+    for (const [i, r] of rows.entries()) {
       const row = Number(r.row) || i + 2; // row number in the sheet (1 = header)
       const name = txt(r.name);
       try {
@@ -372,8 +304,8 @@ router.post(
           if (!m) throw new Error(`${sub ? `"${sub}" is not a sub-category of ${cat.name}` : 'Sub-category is empty'} — use one of: ${cat.subCategories.join(', ')}`);
           sub = m;
         }
-        const qty = toNumber(r.totalQuantity);
-        if (txt(r.totalQuantity) === '' || !Number.isInteger(qty) || qty < 0) throw new Error('Total quantity must be a whole number (0 or more)');
+        const qty = assetQuantity(txt(r.totalQuantity) === '' ? 1 : toNumber(r.totalQuantity));
+        const serialNumber = inventorySerial(txt(r.serialNumber));
         if (txt(r.unitPrice) === '') throw new Error('Unit price is empty');
         const price = toNumber(r.unitPrice);
         if (!Number.isFinite(price) || price < 0) throw new Error(`Unit price "${txt(r.unitPrice)}" is not a number`);
@@ -399,82 +331,45 @@ router.post(
           else specs[f.key] = value;
         }
         const doc = {
-          name, category: cat.name, subCategory: sub, brand, model: txt(r.model), specs,
+          name, serialNumber, category: cat.name, subCategory: sub, brand, model: txt(r.model), specs,
           totalQuantity: qty, assignedQuantity: 0, unit: txt(r.unit) || 'pcs', unitPrice: price,
           vendor: txt(r.vendor), purchaseDate: toDate(r.purchaseDate, 'Purchase date'),
           warrantyUntil: toDate(r.warrantyUntil, 'Warranty until'), description: txt(r.description),
         };
 
-        const key = name.toLowerCase();
-        const old = itemBy.get(key);
-        if (old) {
-          if (!addStock) return results.push({ row, name, status: 'skipped', message: 'Already in inventory — skipped' });
-          const cur = stockAdds.get(String(old._id)) || { item: old, qty: 0 };
-          cur.qty += qty;
-          stockAdds.set(String(old._id), cur);
-          return results.push({ row, name, status: 'updated', message: `${qty} ${old.unit} added to the existing item (Total ${old.totalQuantity} → ${old.totalQuantity + cur.qty})` });
+        const key = serialNumber.toLowerCase();
+        if (itemBy.has(key) || creates.has(key)) {
+          results.push({ row, name, status: 'skipped', message: 'Serial number already exists — skipped' });
+          continue;
         }
-        if (creates.has(key)) {
-          creates.get(key).totalQuantity += qty;
-          return results.push({ row, name, status: 'created', message: `Same name as an earlier row — ${qty} added to it` });
-        }
+        await ensureSerialAvailable(serialNumber);
         creates.set(key, doc);
         results.push({ row, name, status: 'created', message: `New item · ${qty} ${doc.unit} · ₹${price.toLocaleString('en-IN')}` });
       } catch (err) {
         results.push({ row, name, status: 'error', message: err.message });
       }
-    });
+    }
 
     const count = (s) => results.filter((x) => x.status === s).length;
-    const summary = { dryRun, total: rows.length, created: creates.size, updated: stockAdds.size, skipped: count('skipped'), failed: count('error'), results };
-    if (dryRun || (!creates.size && !stockAdds.size)) return res.json(summary);
+    const summary = { dryRun, total: rows.length, created: creates.size, updated: 0, skipped: count('skipped'), failed: count('error'), results };
+    if (dryRun || !creates.size) return res.json(summary);
 
-    // Save: all new items in one go, then the stock additions
-    const made = creates.size ? await Item.insertMany([...creates.values()]) : [];
-    if (stockAdds.size)
-      await Item.bulkWrite([...stockAdds.values()].map(({ item, qty }) => ({ updateOne: { filter: { _id: item._id }, update: { $inc: { totalQuantity: qty } } } })));
-    await Activity.insertMany([
-      ...made.map((it) => ({ type: 'STOCK_ADD', item: it._id, itemName: it.name, quantity: it.totalQuantity, notes: 'Imported from file' })),
-      ...[...stockAdds.values()].map(({ item, qty }) => ({ type: 'STOCK_ADD', item: item._id, itemName: item.name, quantity: qty, notes: 'Stock added by import' })),
-    ]);
+    const made = await Item.insertMany([...creates.values()]);
+    await Activity.insertMany(made.map(it => ({ type: 'STOCK_ADD', item: it._id, itemName: it.name, quantity: 1, notes: 'Imported from file' })));
     await notify(req, {
       action: 'created', entity: 'Item', entityName: 'Import',
-      message: `${req.user.name} imported inventory from a file: ${made.length} new item(s)${stockAdds.size ? `, stock added to ${stockAdds.size}` : ''}${summary.skipped ? `, ${summary.skipped} skipped` : ''}${summary.failed ? `, ${summary.failed} row(s) with errors left out` : ''}`,
+      message: `${req.user.name} imported inventory from a file: ${made.length} new item(s)${summary.skipped ? `, ${summary.skipped} skipped` : ''}${summary.failed ? `, ${summary.failed} row(s) with errors left out` : ''}`,
       changes: [
         { field: 'New items', from: '—', to: made.map((x) => x.name).slice(0, 20).join(', ') + (made.length > 20 ? ` … (+${made.length - 20})` : '') || '—' },
-        ...(stockAdds.size ? [{ field: 'Stock added to', from: '—', to: [...stockAdds.values()].map((x) => `${x.item.name} (+${x.qty})`).slice(0, 20).join(', ') }] : []),
       ],
     });
     res.status(201).json(summary);
   })
 );
 
-router.post(
-  '/:id/stock',
-  asyncHandler(async (req, res) => {
-    await mustBeActive(req.params.id);
-    const qty = Number(req.body.quantity);
-    if (!Number.isInteger(qty) || qty < 1) throw new HttpError(400, 'Quantity must be at least 1');
-    const item = await Item.findByIdAndUpdate(req.params.id, { $inc: { totalQuantity: qty } }, { new: true });
-    if (!item) throw new HttpError(404, 'Item not found');
-    await Activity.create({ type: 'STOCK_ADD', item: item._id, itemName: item.name, quantity: qty, notes: req.body.notes || 'Stock added' });
-    await notify(req, {
-      action: 'stock_added', entity: 'Item', entityId: item._id, entityName: item.name,
-      message: `${req.user.name} added ${qty} ${item.unit} to "${item.name}" (now Total ${item.totalQuantity})`,
-      changes: [{ field: 'Total quantity', from: String(item.totalQuantity - qty), to: String(item.totalQuantity) }],
-      meta: { notes: req.body.notes || '' },
-    });
-    res.json(await withDetails(item));
-  })
-);
-
-// Inactive items are frozen: no assigning, stock changes, edits or damage reports until made Active again
-async function mustBeActive(id) {
-  const item = await Item.findById(id).select('name status').lean();
-  if (!item) throw new HttpError(404, 'Item not found');
-  if (item.status === 'Inactive') throw new HttpError(400, `${item.name} is Inactive — make it Active first`);
-  return item;
-}
+router.post('/:id/stock', asyncHandler(async () => {
+  throw new HttpError(410, 'Stock additions are disabled. Register each asset with its own serial number.');
+}));
 
 // Activate / deactivate. Inactive items keep their history and can be archived by an administrator
 // but can't be assigned to anyone until it is made Active again.

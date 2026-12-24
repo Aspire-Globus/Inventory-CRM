@@ -27,7 +27,7 @@ function Card({ label, value, tone, sub, subTone }) {
 
 export default function Repairs() {
   const { can } = useAuth();
-  const canEdit = can('inventory');
+  const canEdit = can('inventoryEdit');
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   useUrlParam('search', setSearch); // from the global search

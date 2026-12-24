@@ -8,8 +8,7 @@ import { asyncHandler, HttpError } from '../utils/http.js';
 import { moveToTrash, notify } from '../services/audit.js';
 import { importRows, same, splitList, txt } from '../utils/importRows.js';
 
-// Mounted behind requireAuth + writePerm('inventory'): everyone can read, the "inventory"
-// permission is needed to add / edit, and "delete" as well to delete.
+// Mounted behind inventoryWritePerm: independent add/edit access, plus delete for removal.
 const router = Router();
 
 export const ICONS = ['System', 'Monitor', 'Mouse', 'Keyboard', 'Headset', 'Printer', 'Networking', 'Mobile', 'Other'];
@@ -205,6 +204,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { rows, dryRun } = importRows(req.body);
     const merge = req.body.duplicates === 'merge';
+    if (merge && !req.user.can('inventoryEdit')) throw new HttpError(403, 'Editing existing categories requires Edit inventory permission');
     const existing = await Category.find();
     const byName = new Map(existing.map((c) => [c.name.toLowerCase(), c]));
     const results = [];

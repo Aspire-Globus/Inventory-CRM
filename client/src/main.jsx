@@ -39,7 +39,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="my-departments" element={<MyDepartments />} />
             <Route path="tickets" element={<RequireAuth perm="ticketsView"><Tickets /></RequireAuth>} />
             <Route path="inventory" element={<Inventory />} />
-            <Route path="inventory/categories" element={<RequireAuth perm="inventory"><Categories /></RequireAuth>} />
+            <Route path="inventory/categories" element={<RequireAuth anyPerm={['inventoryAdd', 'inventoryEdit']}><Categories /></RequireAuth>} />
             <Route path="employees" element={<Employees />} />
             <Route path="employees/:id" element={<EmployeeDetail />} />
             <Route path="assignments" element={<AssignmentWorkspace />} />

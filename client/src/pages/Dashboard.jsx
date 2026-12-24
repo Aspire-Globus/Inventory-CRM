@@ -5,7 +5,6 @@ import { Empty, useAsync } from '../components/ui.jsx';
 import { tw } from '../components/tw.js';
 import { PageSkeleton } from '../components/Skeleton.jsx';
 import { useCategories } from '../categories.jsx';
-import { useAuth } from '../auth.jsx';
 
 import { mergeCategoryCards } from '../utils/categoryCards.mjs';
 
@@ -20,7 +19,6 @@ export function CategoryCards({ data, onCategoryClick }) {
         const inUse = c.assigned ?? c.total - c.available - (c.repair || 0);
         const usedPct = c.total ? Math.round((inUse / c.total) * 100) : 0;
         // Low = at least one item in this category is at / below its own alert level
-        const low = c.total > 0 && (c.lowItems ?? 0) > 0;
         return (
           <Link key={c.category}
             to={`/inventory?category=${encodeURIComponent(c.category)}&status=All&search=`}
@@ -32,11 +30,10 @@ export function CategoryCards({ data, onCategoryClick }) {
             }}
             aria-label={`View all ${c.category} inventory items`}
             className={`${tw.card} relative block p-5 pl-6 overflow-hidden !text-ink !no-underline cursor-pointer transition-shadow hover:shadow-md hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand`}>
-            <span className={`absolute inset-y-0 left-0 w-1.5 ${low ? 'bg-warn' : 'bg-brand'}`} />
+            <span className={`absolute inset-y-0 left-0 w-1.5 bg-brand`} />
             <div className="flex items-center gap-2 text-ink">
               <Icon name={cats?.icon(c.category) || c.category} size={18} className="text-brand" />
               <span className="flex-1 text-[14px] font-semibold min-w-0 break-words">{c.category === 'System' ? 'Systems' : c.category}</span>
-              {low && <span className="ml-auto px-2 py-0.5 rounded-md bg-warn-soft text-warn text-[11px] font-semibold whitespace-nowrap">Low Stock</span>}
             </div>
             <div className="mt-4 grid grid-cols-3 gap-2 text-center">
               <div>
@@ -48,7 +45,7 @@ export function CategoryCards({ data, onCategoryClick }) {
                 <span className="block mt-1.5 text-[12px] text-muted">In use</span>
               </div>
               <div>
-                <strong className={`block text-[22px] leading-none font-semibold tabular-nums ${low ? 'text-warn' : 'text-ok'}`}>{c.available}</strong>
+                <strong className={`block text-[22px] leading-none font-semibold tabular-nums text-ok`}>{c.available}</strong>
                 <span className="block mt-1.5 text-[12px] text-muted">Available</span>
               </div>
             </div>
@@ -68,13 +65,11 @@ export function CategoryCards({ data, onCategoryClick }) {
 
 export default function Dashboard() {
   const { data, loading, error } = useAsync(api.dashboard);
-  const { can } = useAuth();
-  const canStock = can('inventory');
 
   if (loading) return <PageSkeleton />;
   if (error) return <div className="card bg-white border border-line rounded-xl shadow-panel p-6 text-danger">Could not reach the server: {error.message}</div>;
 
-  const { totals, byCategory, departments, activeAssignments, recent, lowStock } = data;
+  const { totals, byCategory, departments, activeAssignments, recent } = data;
 
   return (
     <>
@@ -110,7 +105,7 @@ export default function Dashboard() {
 
       <CategoryCards data={byCategory} />
 
-      <div className="grid grid-cols-[3fr_2fr] gap-5 max-lg:grid-cols-1 items-start">
+      <div className="grid gap-5 items-start">
         <section className={tw.card}>
           <div className={tw.cardHead}>
             <h2>Recent Activity</h2>
@@ -137,39 +132,7 @@ export default function Dashboard() {
           )}
         </section>
 
-        <section className={tw.card}>
-          <div className={tw.cardHead}>
-            <h2>Running low</h2>
-            <Link to="/inventory?status=Low" className="text-[13px] text-brand font-medium">View all</Link>
-          </div>
-          {lowStock.length ? (
-            <table className={`${tw.table} [&_td]:!px-5`}>
-              <tbody>
-                {lowStock.map((i) => (
-                  <tr key={i._id}>
-                    <td>{i.name}{i.brand && !i.name.toLowerCase().includes(i.brand.toLowerCase()) && <small className="block text-[11.5px] text-muted">{i.brand}</small>}</td>
-                    <td className="text-muted">{i.category}{i.subCategory && <small className="block text-[11.5px]">{i.subCategory}</small>}</td>
-                    <td className="text-right tabular-nums text-danger whitespace-nowrap">
-                      {i.availableQuantity} left
-                      <small className="block text-[11px] text-muted font-normal" title={`Alert at ${i.lowStockPercentLevel ?? 20}% of total`}>
-                        {i.stockPercent ?? 0}% of {i.totalQuantity}
-                      </small>
-                    </td>
-                    {canStock && (
-                      <td className="text-right w-0">
-                        <Link to={`/inventory?stock=${i._id}`} className={`${tw.btn} !py-1 !px-2.5 !text-[12.5px] whitespace-nowrap`} title="Add stock (item already selected)">
-                          <Icon name="plus" size={14} /> Add stock
-                        </Link>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <Empty>Nothing is running low.</Empty>
-          )}
-        </section>
+
       </div>
     </>
   );

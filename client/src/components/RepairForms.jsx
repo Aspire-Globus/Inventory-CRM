@@ -122,7 +122,6 @@ export function DamageFields({ value, onChange, lost }) {
       <div className="flex flex-col gap-2">
         <Label optional>How was it lost?</Label>
         <input className={INPUT} value={value.description} onChange={(e) => set({ description: e.target.value })} placeholder="e.g. Left in cab, not found" />
-        <p className="m-0 text-[12.5px] text-danger">It will be written off — total stock goes down.</p>
       </div>
     );
   return (
@@ -216,6 +215,7 @@ export function ReportDamageForm({ assignment, itemId: startItem = '', onDone, o
 
   const submit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     if (!assignment && !where) return toast('Choose where the item was: in store or with an employee', 'error');
     if (!assignment && where === 'employee' && !holder) return toast('Choose the employee who has it', 'error');
     if (!lost && !dmg.photo) return toast('Add a photo of the damage', 'error');
@@ -246,7 +246,7 @@ export function ReportDamageForm({ assignment, itemId: startItem = '', onDone, o
           <Chip tone="red" on={lost} className="!rounded-lg h-11" onClick={() => setLost(true)}>Lost</Chip>
         </div>
         <small className="text-muted">
-          {lost ? 'Lost: written off now — total stock goes down. No repair.' : 'Damaged: kept out of stock until it is repaired or scrapped.'}
+          {lost ? 'The asset will be marked Lost and cannot be assigned again.' : 'The asset will be unavailable until repaired.'}
         </small>
       </div>
       {assignment ? (
@@ -264,7 +264,7 @@ export function ReportDamageForm({ assignment, itemId: startItem = '', onDone, o
               options={choices.map((i) => ({
                 value: i._id,
                 label: `${i.name} · ${i.category}`,
-                sub: `${i.availableQuantity} in store · ${i.assignedQuantity} with employees${i.brand ? ` · ${i.brand}` : ''}`,
+                sub: [i.serialNumber, i.brand].filter(Boolean).join(' · '),
               }))}
             />
           </Field>
@@ -278,14 +278,14 @@ export function ReportDamageForm({ assignment, itemId: startItem = '', onDone, o
                   disabled={!inStore}
                   onClick={() => { setWhere('store'); setQuantity(1); }}
                   title="In store (before assigning)"
-                  text={inStore ? `Not given to anyone yet · ${inStore} in store` : 'None in store right now'}
+                  text={inStore ? 'Not currently assigned' : 'Not available in store'}
                 />
                 <WhereOption
                   on={where === 'employee'}
                   disabled={!withEmp}
                   onClick={() => { setWhere('employee'); setQuantity(1); }}
                   title="With an employee (after assigning)"
-                  text={withEmp ? `${withEmp} with employees · taken back from them` : 'Not assigned to anyone'}
+                  text={withEmp ? 'Select the current employee' : 'Not assigned to anyone'}
                 />
               </div>
             </div>
@@ -326,7 +326,7 @@ export function ReportDamageForm({ assignment, itemId: startItem = '', onDone, o
         </Field>
       )}
       <DamageFields value={dmg} onChange={setDmg} lost={lost} />
-      {!lost && <Note>{holder ? `Taken back from ${holder.employeeName} now. ` : ''}Not counted in stock until it's fixed.</Note>}
+      {!lost && <Note>{holder ? `Taken back from ${holder.employeeName} now. ` : ''}Unavailable for assignment until repaired.</Note>}
       <div className="flex items-center justify-end gap-2 pt-3.5 border-t border-line">
         <button type="button" className={tw.btn} onClick={onCancel}>Cancel</button>
         <button className={lost ? tw.btnDanger : tw.btnPrimary} disabled={saving}>{saving ? 'Saving…' : lost ? 'Mark as lost' : 'Mark as damaged'}</button>

@@ -26,9 +26,8 @@ import { tw } from '../components/tw.js';
 // ========================================
 
 export const PERMISSION_LABELS = {
-  inventory: 'Add / edit inventory items, stock and categories',
-  departments: 'Add / edit departments',
-  employees: 'Add / edit employees',
+  inventoryAdd: 'Add inventory items and categories',
+  inventoryEdit: 'Edit inventory items and categories',
   assignments: 'Assign and return items',
   delete: 'Delete records (moves them to the Recycle Bin)',
   notifications: 'Receive change notifications',
@@ -40,9 +39,8 @@ export const PERMISSION_LABELS = {
 const ALL = Object.keys(PERMISSION_LABELS);
 
 const DEFAULT_STAFF = [
-  'inventory',
-  'departments',
-  'employees',
+  'inventoryAdd',
+  'inventoryEdit',
   'assignments',
   'delete'
 ];
@@ -80,7 +78,7 @@ function UserForm({
     password: '',
 
     permissions: initial
-      ? (initial.permissions || []).filter(p => ALL.includes(p))
+      ? [...new Set((initial.permissions || []).flatMap(p => p === 'inventory' ? ['inventoryAdd', 'inventoryEdit'] : [p]).filter(p => ALL.includes(p)))]
       : [...DEFAULT_STAFF],
   });
 

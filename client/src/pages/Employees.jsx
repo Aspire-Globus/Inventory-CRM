@@ -91,9 +91,9 @@ export const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0
 
 export default function Employees() {
   const toast = useToast();
-  const { can } = useAuth();
+  const { can, isAdmin } = useAuth();
   const crm = useCrm(); // CRM link on -> people are added / changed in the CRM, not here
-  const canManage = can('employees') && !crm.enabled;
+  const canManage = isAdmin && !crm.enabled;
   const canDelete = canManage && can('delete');
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
