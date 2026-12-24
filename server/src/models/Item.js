@@ -5,7 +5,7 @@ const itemSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     category: { type: String, required: true, trim: true }, // name of a Category (managed in the portal)
     subCategory: { type: String, trim: true, default: '' }, // e.g. Laptop, Desktop
-    serialNumber: { type: String, trim: true, maxlength: 200 },
+    serialNumber: { type: String, trim: true, maxlength: 200, required: true, default: 'N/A' },
     brand: { type: String, trim: true, default: '' },       // company, e.g. Dell
     model: { type: String, trim: true, default: '' },       // e.g. Latitude 5550
     specs: { type: Map, of: String, default: {} },          // category-specific: processor, ram, resolution…
@@ -53,6 +53,6 @@ itemSchema.virtual('isLowStock').get(() => false);
 // Speed up the inventory list and category / low-stock filters
 itemSchema.index({ category: 1, status: 1 });
 itemSchema.index({ createdAt: 1 });
-itemSchema.index({ serialNumber: 1 }, { unique: true, partialFilterExpression: { serialNumber: { $type: 'string' } }, collation: { locale: 'en', strength: 2 }, name: 'unique_inventory_serial' });
+itemSchema.index({ serialNumber: 1 }, { unique: true, partialFilterExpression: { serialNumber: { $type: 'string' }, $or: [{ serialNumber: { $lt: 'N/A' } }, { serialNumber: { $gt: 'N/A' } }] }, collation: { locale: 'en', strength: 2 }, name: 'unique_inventory_serial_real_v2' });
 
 export default mongoose.model('Item', itemSchema);

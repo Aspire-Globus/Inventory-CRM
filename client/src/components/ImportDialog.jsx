@@ -25,7 +25,7 @@ const ITEM_COLS = [
   ['warrantyUntil', 'Warranty Until', ['warranty until', 'warranty', 'warranty date']],
   ['description', 'Description', ['description', 'notes', 'description / notes']],
 ];
-const ITEM_REQUIRED = ['name', 'category', 'subCategory', 'totalQuantity', 'unitPrice'];
+const ITEM_REQUIRED = ['name', 'category', 'subCategory', 'serialNumber', 'totalQuantity', 'unitPrice'];
 const CAT_COLS = [
   ['name', 'Category Name', ['category name', 'name', 'category']],
   ['icon', 'Icon', ['icon']],

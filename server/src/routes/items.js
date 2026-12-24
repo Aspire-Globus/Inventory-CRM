@@ -2,7 +2,7 @@ import { inventoryUnitRows } from '../services/inventoryUnitRows.js';
 import { assetTransaction } from '../services/assetTransaction.js';
 import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import mongoose from 'mongoose';
-import { normalizeSerial, ensureSerialAvailable, serialConflict, optionalInventorySerial, assetQuantity, assetAssignmentSerial, ensureInventorySerial } from '../services/serials.js';
+import { normalizeSerial, ensureSerialAvailable, serialConflict, optionalInventorySerial, requiredInventorySerial, assetQuantity, assetAssignmentSerial, ensureInventorySerial } from '../services/serials.js';
 import { Router } from 'express';
 import Repair, { OPEN_REPAIR } from '../models/Repair.js';
 import { requireAdmin } from '../middleware/auth.js';
@@ -189,11 +189,11 @@ router.post(
   itemForm,
   asyncHandler(cleanup(async (req, res) => {
     const total = assetQuantity(req.body.totalQuantity);
-    const serialNumber = optionalInventorySerial(req.body.serialNumber);
+    const serialNumber = requiredInventorySerial(req.body.serialNumber);
     checkPrice(req.body, true);
     await checkCategory(req.body.category ?? '');
     await ensureInventorySerial(serialNumber);
-    const item = await Item.create({ ...pick(req.body), ...(serialNumber ? {serialNumber} : {}), totalQuantity: total, assignedQuantity: 0 });
+    const item = await Item.create({ ...pick(req.body), serialNumber, totalQuantity: total, assignedQuantity: 0 });
     await Activity.create({ type: 'STOCK_ADD', item: item._id, itemName: item.name, quantity: total, notes: 'Item created' });
     await notify(req, {
       action: 'created', entity: 'Item', entityId: item._id, entityName: item.name,
@@ -253,8 +253,7 @@ router.put(
     if (item.totalQuantity !== 1) throw new HttpError(409, 'Convert this inventory record to individual assets before editing');
     const before = plain(item);
     const report = async (updated) => {
-      // Split inventory units can initially share an existing uploaded photo.
-      // Retain a copy referenced by other assets or a permanent migration archive.
+      // Multiple individual assets may still reference the original migrated photo.
       if (before.image && before.image !== updated.image) {
         try {
           const stillUsed = await Item.exists({ image: before.image, _id: { $ne: updated._id } });
@@ -262,7 +261,6 @@ router.put(
             .findOne({ 'originalItem.image': before.image }, { projection: { _id: 1 } });
           if (!stillUsed && !archived) removeUpload(before.image);
         } catch {
-          // Never remove a file if its references could not be verified.
           console.warn('[inventory] Retained previous photo: reference check failed');
         }
       }
@@ -282,9 +280,11 @@ router.put(
     if (update.category !== before.category) await checkCategory(update.category);
     if (req.body.totalQuantity !== undefined && Number(req.body.totalQuantity) !== item.totalQuantity)
       throw new HttpError(400, 'Inventory quantity cannot be changed. Register a new asset instead.');
-    const serial = optionalInventorySerial(req.body.serialNumber);
+    // Partial API edits may omit the serial; an explicitly blank serial is invalid.
+    const requested = requiredInventorySerial(req.body.serialNumber === undefined ? (item.serialNumber || 'N/A') : req.body.serialNumber);
+    const serial = optionalInventorySerial(requested);
     const registered = optionalInventorySerial(item.serialNumber);
-    if (serial && registered && serial.toLowerCase() !== registered.toLowerCase())
+    if (registered && (!serial || serial.toLowerCase() !== registered.toLowerCase()))
       throw new HttpError(400, 'Registered serial numbers cannot be changed');
     let updated;
     if (serial && !registered) {
@@ -365,7 +365,7 @@ router.post(
           sub = m;
         }
         const qty = assetQuantity(txt(r.totalQuantity) === '' ? 1 : toNumber(r.totalQuantity));
-        const serialNumber = optionalInventorySerial(txt(r.serialNumber));
+        const serialNumber = requiredInventorySerial(txt(r.serialNumber));
         if (txt(r.unitPrice) === '') throw new Error('Unit price is empty');
         const price = toNumber(r.unitPrice);
         if (!Number.isFinite(price) || price < 0) throw new Error(`Unit price "${txt(r.unitPrice)}" is not a number`);
@@ -391,18 +391,19 @@ router.post(
           else specs[f.key] = value;
         }
         const doc = {
-          name, ...(serialNumber ? {serialNumber} : {}), category: cat.name, subCategory: sub, brand, model: txt(r.model), specs,
+          name, serialNumber, category: cat.name, subCategory: sub, brand, model: txt(r.model), specs,
           totalQuantity: qty, assignedQuantity: 0, unit: txt(r.unit) || 'pcs', unitPrice: price,
           vendor: txt(r.vendor), purchaseDate: toDate(r.purchaseDate, 'Purchase date'),
           warrantyUntil: toDate(r.warrantyUntil, 'Warranty until'), description: txt(r.description),
         };
 
-        const key = serialNumber ? serialNumber.toLowerCase() : Symbol('missing serial');
-        if (serialNumber && (itemBy.has(key) || creates.has(key))) {
+        const realSerial = optionalInventorySerial(serialNumber);
+        const key = realSerial ? realSerial.toLowerCase() : Symbol('N/A');
+        if (realSerial && (itemBy.has(key) || creates.has(key))) {
           results.push({ row, name, status: 'skipped', message: 'Serial number already exists — skipped' });
           continue;
         }
-        if (serialNumber) await ensureSerialAvailable(serialNumber);
+        if (realSerial) await ensureSerialAvailable(realSerial);
         creates.set(key, doc);
         results.push({ row, name, status: 'created', message: `New item · ${qty} ${doc.unit} · ₹${price.toLocaleString('en-IN')}` });
       } catch (err) {

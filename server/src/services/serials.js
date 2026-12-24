@@ -3,7 +3,7 @@ import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import Assignment from '../models/Assignment.js';
 import { HttpError } from '../utils/http.js';
 import { normalizeSerial, optionalInventorySerial } from './inventoryRules.js';
-export { normalizeSerial, inventorySerial, optionalInventorySerial, assetQuantity } from './inventoryRules.js';
+export { normalizeSerial, inventorySerial, optionalInventorySerial, requiredInventorySerial, assetQuantity } from './inventoryRules.js';
 
 export async function ensureSerialAvailable(serial, excludeId, session = null) {
   // Wait for the unique index; fail closed if existing data prevents its creation.
@@ -35,8 +35,8 @@ export async function assetAssignmentSerial(item, value, session = null) {
   return registered || serial;
 }
 export async function ensureInventorySerial(serial) {
-  if (!serial) return;
   await Item.init();
+  if (!optionalInventorySerial(serial)) return;
   if (await Item.exists({ serialNumber: serial }).collation({ locale: 'en', strength: 2 }))
     throw new HttpError(409, 'This inventory serial number already exists');
   await ensureSerialAvailable(serial);

@@ -64,7 +64,7 @@ export function ItemForm({ initial, selectedRow, onSaved, onCancel }) {
   const [form, setForm] = useState({
     category: initial?.category || '',
     subCategory: initial?.subCategory || '',
-    serialNumber: recordedSerial,
+    serialNumber: recordedSerial || (editing ? 'N/A' : ''),
     brand: initial?.brand || '',
     model: initial?.model || '',
     name: initial?.name || '',
@@ -103,7 +103,8 @@ export function ItemForm({ initial, selectedRow, onSaved, onCancel }) {
       // Only send specs that belong to the chosen category / sub-category and have a value
       const specs = Object.fromEntries(specFields.map((f) => [f.key, form.specs[f.key]]).filter(([, v]) => v !== undefined && v !== ''));
       const body = { ...form, specs, totalQuantity: Number(form.totalQuantity) };
-      if (serialLocked || !knownSerial(form.serialNumber)) delete body.serialNumber;
+      if (!form.serialNumber.trim()) throw new Error('Serial number is required. Enter N/A if unknown.');
+      body.serialNumber = knownSerial(form.serialNumber) || 'N/A';
       const payload = toFormData(body, imageFile, editing && !form.image && !!initial.image);
       const saved = editing ? await api.updateItem(initial._id, payload) : await api.createItem(payload);
       toast(editing ? 'Item updated' : 'Item added to inventory');
@@ -145,8 +146,8 @@ export function ItemForm({ initial, selectedRow, onSaved, onCancel }) {
               <input value={form.brand} onChange={set('brand')} placeholder="Optional" />
             )}
           </Field>
-          <Field label="Serial Number (optional)" hint={serialLocked ? 'Existing serial or repair state is protected.' : 'Leave blank now and register a unique serial later.'}>
-            <input value={form.serialNumber} onChange={set('serialNumber')} readOnly={serialLocked} maxLength={200} placeholder="Enter serial number if known" />
+          <Field label="Serial Number" required hint={serialLocked ? 'Existing serial or repair state is protected.' : 'Enter N/A if the serial number is unknown.'}>
+            <input required value={form.serialNumber} onChange={set('serialNumber')} readOnly={serialLocked} maxLength={200} placeholder="Enter serial number or N/A" />
           </Field>
           <Field label="Model Number">
             <input value={form.model} onChange={set('model')} placeholder="e.g. Latitude 5550" />
@@ -299,7 +300,7 @@ export default function Inventory() {
       if (!item) return;
       if (k === 'damage') setModal({ type: 'damage', item });
       else {
-        setSearch(item.serialNumber || item.name);
+        setSearch(knownSerial(item.serialNumber) || item.name);
         setStatus(item.status === 'Inactive' ? 'Inactive' : 'Active');
         setCategory('All');
         setBrand('');
@@ -387,7 +388,7 @@ export default function Inventory() {
   };
   const bulkExport = () =>
     downloadCSV('inventory-selected.csv', sel.selectedRows.map((i) => ({
-      Item: i.name, "Serial Number": i.serialNumber || '', Employee: i.holderName, 'Employee ID': i.holderCode, Department: i.departmentName, Category: i.category, Total: i.totalQuantity, Assigned: i.assignedQuantity, Available: i.availableQuantity, Unit: i.unit,
+      Item: i.name, "Serial Number": i.serialNumber || 'N/A', Employee: i.holderName, 'Employee ID': i.holderCode, Department: i.departmentName, Category: i.category, Total: i.totalQuantity, Assigned: i.assignedQuantity, Available: i.availableQuantity, Unit: i.unit,
     })));
 
   const openInventoryEdit = row => {
@@ -488,7 +489,7 @@ export default function Inventory() {
                         </div>
                       </div>
                     </td>
-                    <td>{i.serialNumber || <span className="text-muted">Not recorded</span>}{i.serialConflict && <small className="block text-danger">Duplicate serial — review</small>}</td>
+                    <td>{i.serialNumber || <span className="text-muted">N/A</span>}{i.serialConflict && <small className="block text-danger">Duplicate serial — review</small>}</td>
                     <td>{i.category}</td>
                     <td className="text-right tabular-nums">{i.totalQuantity}</td>
                     <td>

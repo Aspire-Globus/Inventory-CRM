@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inventorySerial, optionalInventorySerial, assetQuantity, normalizeSerial } from '../src/services/inventoryRules.js';
+import { inventorySerial, optionalInventorySerial, requiredInventorySerial, assetQuantity, normalizeSerial } from '../src/services/inventoryRules.js';
 
 test('new assets require a real trimmed unique serial', () => {
   assert.equal(inventorySerial('  ASSET-001  '), 'ASSET-001');
@@ -8,6 +8,13 @@ test('new assets require a real trimmed unique serial', () => {
     assert.throws(() => inventorySerial(serial));
   }
   assert.equal(normalizeSerial('na'), 'N/A'); // legacy assignment compatibility
+});
+test('required inventory field accepts repeated N/A but rejects blanks', () => {
+  assert.equal(requiredInventorySerial('N/A'), 'N/A');
+  assert.equal(requiredInventorySerial('na'), 'N/A');
+  assert.equal(requiredInventorySerial('—'), 'N/A');
+  assert.equal(requiredInventorySerial('  Real-123  '), 'Real-123');
+  for (const value of [undefined,null,'','  ','X\nY','x'.repeat(201)]) assert.throws(()=>requiredInventorySerial(value));
 });
 test('new assets allow exactly one unit', () => {
   assert.equal(assetQuantity(), 1);

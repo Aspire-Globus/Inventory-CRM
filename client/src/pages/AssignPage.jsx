@@ -159,7 +159,7 @@ export default function AssignPage() {
 
   const item = items?.find((i) => i._id === itemId && isAvailableAsset(i));
   useEffect(() => { if (items && itemId && !item) setItemId(''); }, [items, itemId, item]);
-  useEffect(() => setSerialText(item?.serialNumber || ''), [itemId, item?.serialNumber]);
+  useEffect(() => setSerialText(item ? (item.serialNumber || 'N/A') : ''), [itemId, item?.serialNumber]);
   // Item dropdown: active items, in-stock first; name + brand/model + category searchable.
   // Unavailable items cannot be selected.
   // Each option says exactly what it is: Category › Sub-category › Brand, then model / specs, then stock.
@@ -189,7 +189,8 @@ export default function AssignPage() {
     if (!employeeReady) return toast('Complete the department and employee details', 'error');
     setSaving(true);
     try {
-      const serialNumber = serialText.trim() || 'N/A';
+      const serialNumber = serialText.trim();
+      if (!serialNumber) throw new Error('Enter the serial number or N/A');
       const body = { itemId, quantity: Number(quantity), issueDate, notes, serialNumber };
       if (found) body.employeeId = found._id;
       else Object.assign(body, {
@@ -414,8 +415,8 @@ export default function AssignPage() {
             />
 
           </Field>
-          <Field label="Serial Number (optional)">
-            <input type="text" maxLength={200} value={serialText} readOnly={!!item?.serialNumber} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number if known" />
+          <Field label="Serial Number" required hint="Enter N/A if unknown.">
+            <input required type="text" maxLength={200} value={serialText} readOnly={!!item?.serialNumber && !['N/A','NA','-','—'].includes(item.serialNumber.trim().toUpperCase())} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number or N/A" />
           </Field>
           <Field label="Unit Price (₹)">
             <input readOnly value={money(item?.unitPrice)} />
