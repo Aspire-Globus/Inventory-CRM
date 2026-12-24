@@ -167,13 +167,36 @@ export async function validateSubscription(
     bad('Enter a valid phone number (7–15 digits)');
   }
 
+  data.billingType = data.billingType ?? 'Fixed';
+  if (!['Fixed', 'Usage-based'].includes(data.billingType)) bad('Select a valid billing type');
+  const usageBased = data.billingType === 'Usage-based';
+
+  if (data.cardDetails != null) {
+    const card = data.cardDetails;
+    const limits = {cardholderName: 200, billingAddress: 500, last4: 4};
+    if (typeof card !== 'object' || Array.isArray(card) ||
+        Object.keys(card).some(k => !Object.hasOwn(limits, k))) {
+      bad('Only cardholder name, billing address and last four digits may be saved');
+    }
+    const clean = {};
+    for (const [key, max] of Object.entries(limits)) {
+      const value = card[key] ?? '';
+      if (typeof value !== 'string' || value.trim().length > max) bad('Invalid card details');
+      clean[key] = value.trim();
+    }
+    if (clean.last4 && !/^\d{4}$/.test(clean.last4)) bad('Enter exactly four card digits');
+    data.cardDetails = Object.values(clean).some(Boolean) ? clean : undefined;
+  } else {
+    data.cardDetails = undefined;
+  }
+
   if (!['INR', 'USD', 'EUR', 'GBP'].includes(data.currency)) {
     bad('Currency is required');
   }
 
   if (
-    !['Monthly', 'Quarterly', 'Yearly', 'Lifetime', 'Custom']
-      .includes(data.cycle)
+    !['Monthly', 'Quarterly', 'Yearly', 'Lifetime', 'Custom', 'On demand']
+      .includes(data.cycle) || (data.cycle === 'On demand' && !usageBased) || (data.cycle === 'Lifetime' && usageBased)
   ) {
     bad('Billing cycle is required');
   }
@@ -186,16 +209,15 @@ export async function validateSubscription(
     bad('Select automatic or manual payment renewal');
   }
 
-  if (
-    !['number', 'string'].includes(typeof data.amount) ||
-    String(data.amount).trim() === '' ||
-    !Number.isFinite(Number(data.amount)) ||
-    Number(data.amount) < 0
-  ) {
-    bad('Enter a valid amount');
+  if (usageBased && (data.amount == null || data.amount === '')) {
+    data.amount = null;
+  } else {
+    if (!['number', 'string'].includes(typeof data.amount) ||
+        String(data.amount).trim() === '' ||
+        !Number.isFinite(Number(data.amount)) ||
+        Number(data.amount) < 0) bad('Enter a valid amount');
+    data.amount = Number(data.amount);
   }
-
-  data.amount = Number(data.amount);
 
   if (
     !['number', 'string'].includes(typeof data.seats) ||
@@ -230,7 +252,14 @@ export async function validateSubscription(
     'Purchase date'
   );
 
-  if (data.cycle === 'Lifetime') {
+  data.lastBilledDate = usageBased && data.lastBilledDate
+    ? dateValue(data.lastBilledDate, 'Last billed date') : null;
+  if (data.lastBilledDate && data.lastBilledDate < data.purchaseDate)
+    bad('Last billed date cannot precede purchase date');
+
+  if (usageBased && (data.renewalDate == null || data.renewalDate === '')) {
+    data.renewalDate = null;
+  } else if (data.cycle === 'Lifetime') {
 
     if (data.autoRenew) {
       bad('Lifetime subscriptions do not auto-renew');

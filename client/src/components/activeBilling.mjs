@@ -3,7 +3,7 @@ export const statusTabs=[['all','All'],['active','Active'],['expiring','Expiring
 export function renewalState(row,today=indiaToday()){
  if(row.status==='Expired')return 'expired';
  if(row.status!=='Active')return 'history';
- if(row.cycle==='Lifetime')return 'active';
+ if(row.billingType==='Usage-based'||row.cycle==='Lifetime')return 'active';
  const date=dateOnly(row.renewalDate);
  if(!date)return 'review';
  const days=daysUntil(date,today);

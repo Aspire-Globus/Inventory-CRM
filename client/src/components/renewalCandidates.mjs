@@ -8,7 +8,7 @@ export function dateOnly(value) {
 }
 export const daysUntil = (date, today) => dateOnly(date) && dateOnly(today) ? Math.round((Date.parse(dateOnly(date))-Date.parse(dateOnly(today)))/86400000) : NaN;
 export function renewalCandidates(saved=[], today=indiaToday()) {
-  return saved.filter(r=>r.status==='Active'&&r.cycle!=='Lifetime')
+  return saved.filter(r=>r.status==='Active'&&r.cycle!=='Lifetime'&&r.billingType!=='Usage-based')
     .map(r=>({...r, alertDate:dateOnly(r.renewalDate), days:daysUntil(r.renewalDate,today)}))
     .filter(r=>r.days>=0&&r.days<=5).sort((a,b)=>a.days-b.days);
 }

@@ -50,7 +50,10 @@ const fields = [
   'superAdminNames',
   'superAdminName',
   'department',
+  'billingType',
   'amount',
+  'lastBilledDate',
+  'cardDetails',
   'currency',
   'cycle',
   'billingMonths',
@@ -63,6 +66,9 @@ const fields = [
 ];
 
 function body(req) {
+  if (req.user.role !== 'Admin' && Object.hasOwn(req.body || {}, 'cardDetails')) {
+    throw new HttpError(403, 'Only administrators can manage card details');
+  }
 
   const data = Object.fromEntries(
     fields
@@ -70,15 +76,8 @@ function body(req) {
       .map(k => [k, req.body[k]])
   );
 
-  for (const k of ['purchaseDate', 'renewalDate']) {
+  for (const k of ['purchaseDate', 'renewalDate', 'lastBilledDate']) {
     if (data[k] === '') data[k] = null;
-  }
-
-  if (
-    'amount' in data &&
-    (data.amount === '' || data.amount === null)
-  ) {
-    throw new HttpError(400, 'Amount is required');
   }
 
   return data;
@@ -133,9 +132,10 @@ router.get('/', asyncHandler(async (req, res) => {
     departments.map(d => d.name)
   );
 
-  const subscriptions = await Subscription.find(filter)
-    .sort({ name: 1, createdAt: -1 })
-    .lean();
+  const query = Subscription.find(filter);
+  // Card metadata is private to administrators, never sent to manager/staff clients.
+  if (req.user.role !== 'Admin') query.select('-cardDetails');
+  const subscriptions = await query.sort({ name: 1, createdAt: -1 }).lean();
 
   res.json(subscriptions);
 

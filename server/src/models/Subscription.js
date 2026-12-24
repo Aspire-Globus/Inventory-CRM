@@ -19,6 +19,12 @@ const assignedEmployeeSchema = new mongoose.Schema({
 
 }, { _id: false });
 
+const cardDetailsSchema = new mongoose.Schema({
+  cardholderName: { type: String, trim: true, maxlength: 200, default: '' },
+  billingAddress: { type: String, trim: true, maxlength: 500, default: '' },
+  last4: { type: String, trim: true, default: '', validate: v => !v || /^\d{4}$/.test(v) }
+}, { _id: false });
+
 const schema = new mongoose.Schema({
 
   name: {
@@ -81,11 +87,23 @@ const schema = new mongoose.Schema({
     default: []
   },
 
+  billingType: {
+    type: String,
+    enum: ['Fixed', 'Usage-based'],
+    default: 'Fixed'
+  },
+
   amount: {
     type: Number,
-    required: true,
-    min: 0
+    required: function () { return this.billingType !== 'Usage-based'; },
+    min: 0,
+    default: null
   },
+
+  lastBilledDate: { type: Date, default: null },
+
+  // Identification only: never store full card number, CVV or PIN.
+  cardDetails: { type: cardDetailsSchema, default: undefined },
 
   currency: {
     type: String,
@@ -100,7 +118,8 @@ const schema = new mongoose.Schema({
       'Quarterly',
       'Yearly',
       'Lifetime',
-      'Custom'
+      'Custom',
+      'On demand'
     ],
     required: true
   },

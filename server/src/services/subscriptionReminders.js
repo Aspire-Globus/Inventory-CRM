@@ -5,7 +5,7 @@ import Notification from '../models/Notification.js';
 import { renewalCandidates, daysUntil, indiaToday } from './renewalCandidates.mjs';
 export function daysRemaining(date,now=new Date()){return daysUntil(date,indiaToday(now));}
 export async function checkSubscriptionReminders(now=new Date()){
-  const saved=await Subscription.find({status:'Active'}).select('name plan accountEmail status cycle renewalDate').lean();
+  const saved=await Subscription.find({status:'Active'}).select('name plan accountEmail status cycle renewalDate billingType').lean();
   const alerts=renewalCandidates(saved,indiaToday(now));
   for(const r of alerts){
     if(r.days<1)continue; // Daily reminders on days 5, 4, 3, 2, 1.

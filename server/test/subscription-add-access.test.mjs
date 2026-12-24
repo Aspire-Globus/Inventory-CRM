@@ -19,7 +19,8 @@ test('manager create options and direct creation are limited to assigned departm
   assert.equal(canAddSubscriptionToDepartment(u,b),false);
   assert.equal(canAddSubscriptionToDepartment(u,null),false);
   assert.deepEqual(subscriptionCreateDepartmentFilter({...u,departmentIds:[]}),{_id:{$in:[]}});
-  assert.deepEqual(subscriptionScope(u),{}); // existing organization-wide viewing
+  assert.deepEqual(subscriptionScope(u,['IT']),{department:{$in:['IT']},assignmentType:{$in:['Department',null]}});
+  assert.deepEqual(subscriptionScope(u),{department:{$in:[]},assignmentType:{$in:['Department',null]}});
 });
 test('view only, retired and missing accounts cannot access add-form rosters',()=>{
   for(const u of [manager(view),{role:'Department User',permissions:both,departmentIds:[a]},undefined]){

@@ -39,6 +39,8 @@ const blank = {
   phoneNumber: '',
   department: '',
   amount: '',
+  billingType: 'Fixed',
+  lastBilledDate: '',
   currency: 'INR',
   cycle: 'Monthly',
   billingMonths: '',
@@ -51,7 +53,7 @@ const blank = {
 };
 
 const fmt = (n, c) =>
-  new Intl.NumberFormat('en-IN', {
+  n == null || n === '' ? 'Not billed yet' : new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: c
   }).format(n);
@@ -94,6 +96,8 @@ function Form({ initial, onClose, onSaved }) {
     purchaseDate: dateOnly(initial?.purchaseDate),
 
     renewalDate: dateOnly(initial?.renewalDate),
+    lastBilledDate: dateOnly(initial?.lastBilledDate),
+    cardDetails: {cardholderName:'', billingAddress:'', last4:'', ...(initial?.cardDetails || {})},
 
     autoRenew:
       initial?.cycle === 'Lifetime'
@@ -102,6 +106,9 @@ function Form({ initial, onClose, onSaved }) {
           ? String(initial.autoRenew)
           : ''
   }));
+
+  const usageBased = form.billingType === 'Usage-based';
+  const admin = user?.role === 'Admin';
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -160,6 +167,7 @@ function Form({ initial, onClose, onSaved }) {
           setForm(s => ({
             ...s,
             [k]: value,
+            ...(k === 'billingType' ? {amount:'',lastBilledDate:'',renewalDate:'',cycle:'Monthly'} : {}),
             ...(k === 'cycle' && value === 'Lifetime'
               ? { renewalDate: '', autoRenew: 'false' }
               : {})
@@ -221,7 +229,7 @@ function Form({ initial, onClose, onSaved }) {
 
     if (
       form.cycle !== 'Lifetime' &&
-      (!form.renewalDate || form.renewalDate < form.purchaseDate)
+      ((!usageBased && !form.renewalDate) || (form.renewalDate && form.renewalDate < form.purchaseDate))
     ) {
       setError(
         'Enter a renewal date on or after the purchase date.'
@@ -250,6 +258,7 @@ function Form({ initial, onClose, onSaved }) {
         updatedAt,
         __v,
         assignedEmployees,
+        cardDetails,
         ...values
       } = form;
 
@@ -279,7 +288,9 @@ function Form({ initial, onClose, onSaved }) {
 
         autoRenew: form.autoRenew === 'true',
 
-        amount: Number(form.amount),
+        amount: usageBased && (form.amount == null || form.amount === '') ? null : Number(form.amount),
+        lastBilledDate: usageBased ? form.lastBilledDate || null : null,
+        ...(admin ? {cardDetails} : {}),
 
         billingMonths: form.cycle === 'Custom'
           ? Number(form.billingMonths)
@@ -508,13 +519,11 @@ function Form({ initial, onClose, onSaved }) {
 
         <div className="grid grid-cols-2 max-sm:grid-cols-1 gap-4">
 
-          {field(
-            'amount',
-            'Amount per billing cycle',
-            'number',
-            true,
-            { min: 0, step: '0.01' }
-          )}
+          {select('billingType', 'Billing type', ['Fixed', 'Usage-based'])}
+          {field('amount', usageBased ? 'Last billed amount (optional)' : 'Amount per billing cycle',
+            'number', !usageBased, {min: 0, step: '0.01'})}
+          {usageBased && <p className="col-span-full text-xs text-muted">Billed after usage. Enter the actual amount and date after the provider issues a bill.</p>}
+          {usageBased && field('lastBilledDate', 'Last billed date (optional)', 'date', false, {min:form.purchaseDate||undefined})}
 
           {select('currency', 'Currency', [
             'INR', 'USD', 'EUR', 'GBP'
@@ -524,7 +533,7 @@ function Form({ initial, onClose, onSaved }) {
             'Monthly',
             'Quarterly',
             'Yearly',
-            'Lifetime',
+            ...(usageBased ? ['On demand'] : ['Lifetime']),
             'Custom'
           ])}
 
@@ -551,9 +560,9 @@ function Form({ initial, onClose, onSaved }) {
           {form.cycle !== 'Lifetime' &&
             field(
               'renewalDate',
-              'Next renewal date',
+              usageBased ? 'Next billing date (optional)' : 'Next renewal date',
               'date',
-              true,
+              !usageBased,
               { min: form.purchaseDate || undefined }
             )
           }
@@ -566,7 +575,7 @@ function Form({ initial, onClose, onSaved }) {
 
           <label className="flex flex-col gap-1.5 text-sm font-medium">
 
-            Payment renewal *
+            {usageBased ? 'Payment method' : 'Payment renewal'} *
 
             <select
               style={formControl}
@@ -577,15 +586,15 @@ function Form({ initial, onClose, onSaved }) {
             >
 
               <option value="">
-                Select renewal method
+                {usageBased ? 'Select payment method' : 'Select renewal method'}
               </option>
 
               <option value="true">
-                Automatic renewal
+                {usageBased ? 'Automatic charge' : 'Automatic renewal'}
               </option>
 
               <option value="false">
-                Manual renewal / No auto-renewal
+                {usageBased ? 'Manual payment' : 'Manual renewal / No auto-renewal'}
               </option>
 
             </select>
@@ -595,6 +604,26 @@ function Form({ initial, onClose, onSaved }) {
         </div>
 
       </section>
+
+      {admin && <section className="rounded-xl border border-line p-4">
+        <h3 className="font-semibold mb-3">Card details (optional)</h3>
+        <div className="grid grid-cols-2 max-sm:grid-cols-1 gap-4">
+          <label className="flex flex-col gap-1.5 text-sm font-medium">Cardholder name
+            <input style={formControl} maxLength={200} value={form.cardDetails.cardholderName}
+              onChange={e=>set('cardDetails',{...form.cardDetails,cardholderName:e.target.value})}/>
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-medium">Last 4 digits
+            <input style={formControl} inputMode="numeric" pattern="[0-9]{4}"
+              placeholder="1234" value={form.cardDetails.last4}
+              onChange={e=>set('cardDetails',{...form.cardDetails,last4:e.target.value})}/>
+          </label>
+          <label className="col-span-full flex flex-col gap-1.5 text-sm font-medium">Billing address
+            <textarea style={formControl} rows={2} maxLength={500} value={form.cardDetails.billingAddress}
+              onChange={e=>set('cardDetails',{...form.cardDetails,billingAddress:e.target.value})}/>
+          </label>
+        </div>
+        <p className="text-xs text-muted mt-3">Administrator access only. Never enter full card numbers, CVV or PIN.</p>
+      </section>}
 
       {/* NOTES */}
 
@@ -652,8 +681,30 @@ function Form({ initial, onClose, onSaved }) {
 // ========================================
 // SUBSCRIPTIONS PAGE
 // ========================================
+function SubscriptionDetails({row:x,isAdmin}){
+  const date=v=>dateOnly(v).split('-').reverse().join('-')||'—';
+  const usage=x.billingType==='Usage-based';
+  const usedBy=x.assignmentType==='Super Admin'?subscriptionAdminNames(x).join(', '):(x.assignedEmployees||[]).map(e=>e.employeeCode?e.name+' ('+e.employeeCode+')':e.name).join(', ');
+  const group=(title,entries)=><section className="rounded-xl border border-line p-4">
+    <h3 className="font-semibold mb-3">{title}</h3>
+    <dl className="grid grid-cols-2 max-sm:grid-cols-1 gap-4">{entries.map(([label,value])=>
+      <div key={label} className="min-w-0"><dt className="text-muted text-xs">{label}</dt><dd className="font-medium whitespace-pre-wrap break-words">{value==null||value===''?'—':value}</dd></div>
+    )}</dl>
+  </section>;
+  return <div className="flex flex-col gap-4">
+    {group('Subscription details',[['Software / Tool',x.name],['Membership plan',x.plan],['Registered email',x.accountEmail],['Phone number',x.phoneNumber],['Assigned to',x.assignmentType||'Department'],['Department',x.department],['Used by',usedBy]])}
+    {group('Billing & renewal',[['Billing type',usage?'Usage-based':'Fixed'],[usage?'Last billed amount':'Amount per billing cycle',fmt(x.amount,x.currency)],['Currency',x.currency],['Billing cycle',x.cycle==='Custom'?'Every '+x.billingMonths+' months':x.cycle],['Licenses',x.seats],['Purchase date',date(x.purchaseDate)],...(usage?[['Last billed date',date(x.lastBilledDate)]]:[]),[usage?'Next billing date':'Next renewal date',date(x.renewalDate)],[usage?'Payment method':'Payment renewal',x.cycle==='Lifetime'?'Not applicable':x.autoRenew===true?'Automatic':x.autoRenew===false?'Manual':'Not specified'],['Status',x.status]])}
+    {isAdmin && group('Card details',[['Cardholder name',x.cardDetails?.cardholderName],['Last 4 digits',x.cardDetails?.last4?'•••• '+x.cardDetails.last4:'—'],['Billing address',x.cardDetails?.billingAddress]])}
+    {group('Notes',[['Notes',x.notes]])}
+  </div>;
+}
 
-export default function Subscriptions() {
+export default function Subscriptions(){
+  const {user}=useAuth();
+  const scopeKey=JSON.stringify([user?._id,user?.role,(user?.departmentIds||[]).map(String).sort(),(user?.effectivePermissions||user?.permissions||[]).slice().sort()]);
+  return <SubscriptionPage key={scopeKey}/>;
+}
+function SubscriptionPage() {
 
   const { isAdmin, can } = useAuth();
 
@@ -677,6 +728,7 @@ export default function Subscriptions() {
   const [filters, setFilters] = useState(emptyFilters);
 
   const [modal, setModal] = useState(null);
+  const [view, setView] = useState(null);
 
   const [busy, setBusy] = useState(false);
 
@@ -883,10 +935,10 @@ export default function Subscriptions() {
                     'Amount',
                     'Cycle',
                     'Seats',
-                    'Payment renewal',
-                    'Next renewal',
+                    'Payment method',
+                    'Next renewal / billing',
                     'Status',
-                    ...(isAdmin ? ['Action'] : [])
+                    'Action'
                   ].map(x => (
 
                     <th key={x}>{x}</th>
@@ -988,7 +1040,9 @@ export default function Subscriptions() {
 
                       </td>
 
-                      <td>{fmt(x.amount, x.currency)}</td>
+                      <td>{fmt(x.amount, x.currency)}
+                        {x.billingType==='Usage-based' && <small className="block text-muted">Usage-based · last bill</small>}
+                      </td>
 
                       <td>
 
@@ -1021,7 +1075,8 @@ export default function Subscriptions() {
                             .join('-')
                           : '—'}
 
-                        {x.status === 'Active' &&
+                        {x.billingType==='Usage-based' && <small className="block text-muted">Next billing</small>}
+                        {x.billingType!=='Usage-based' && x.status === 'Active' &&
                           x.renewalDate &&
                           dateOnly(x.renewalDate) <= end && (
 
@@ -1060,12 +1115,10 @@ export default function Subscriptions() {
 
                       {/* ADMIN ACTIONS */}
 
-                      {isAdmin && (
-
-                        <td>
-
+                      <td>
                           <div className="flex gap-2">
-
+                            <button className={tw.btnSm} onClick={()=>setView(x._id)}>View</button>
+                            {isAdmin && <>
                             <button
                               className={tw.btnSm}
                               onClick={() =>
@@ -1082,12 +1135,9 @@ export default function Subscriptions() {
                             >
                               Delete
                             </button>
-
+                            </>}
                           </div>
-
                         </td>
-
-                      )}
 
                     </tr>
 
@@ -1158,6 +1208,13 @@ export default function Subscriptions() {
           }}
         />
 
+      )}
+
+      {view && all.some(x=>x._id===view) && (
+        <Modal title="Subscription details" onClose={()=>setView(null)} width={760}>
+          <SubscriptionDetails row={all.find(x=>x._id===view)} isAdmin={isAdmin}/>
+          <div className="flex justify-end mt-4"><button className={tw.btn} onClick={()=>setView(null)}>Close</button></div>
+        </Modal>
       )}
 
       {/* ADD / EDIT MODAL */}
