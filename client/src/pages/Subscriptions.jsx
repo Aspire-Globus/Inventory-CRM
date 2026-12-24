@@ -612,9 +612,9 @@ function Form({ initial, onClose, onSaved }) {
             <input style={formControl} maxLength={200} value={form.cardDetails.cardholderName}
               onChange={e=>set('cardDetails',{...form.cardDetails,cardholderName:e.target.value})}/>
           </label>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">Last 4 digits
+          <label className="flex flex-col gap-1.5 text-sm font-medium">Last 4 digits of card number
             <input style={formControl} inputMode="numeric" pattern="[0-9]{4}"
-              placeholder="1234" value={form.cardDetails.last4}
+              placeholder="e.g. 1234" value={form.cardDetails.last4}
               onChange={e=>set('cardDetails',{...form.cardDetails,last4:e.target.value})}/>
           </label>
           <label className="col-span-full flex flex-col gap-1.5 text-sm font-medium">Billing address
@@ -694,7 +694,7 @@ function SubscriptionDetails({row:x,isAdmin}){
   return <div className="flex flex-col gap-4">
     {group('Subscription details',[['Software / Tool',x.name],['Membership plan',x.plan],['Registered email',x.accountEmail],['Phone number',x.phoneNumber],['Assigned to',x.assignmentType||'Department'],['Department',x.department],['Used by',usedBy]])}
     {group('Billing & renewal',[['Billing type',usage?'Usage-based':'Fixed'],[usage?'Last billed amount':'Amount per billing cycle',fmt(x.amount,x.currency)],['Currency',x.currency],['Billing cycle',x.cycle==='Custom'?'Every '+x.billingMonths+' months':x.cycle],['Licenses',x.seats],['Purchase date',date(x.purchaseDate)],...(usage?[['Last billed date',date(x.lastBilledDate)]]:[]),[usage?'Next billing date':'Next renewal date',date(x.renewalDate)],[usage?'Payment method':'Payment renewal',x.cycle==='Lifetime'?'Not applicable':x.autoRenew===true?'Automatic':x.autoRenew===false?'Manual':'Not specified'],['Status',x.status]])}
-    {isAdmin && group('Card details',[['Cardholder name',x.cardDetails?.cardholderName],['Last 4 digits',x.cardDetails?.last4?'•••• '+x.cardDetails.last4:'—'],['Billing address',x.cardDetails?.billingAddress]])}
+    {isAdmin && group('Card details',[['Cardholder name',x.cardDetails?.cardholderName],['Last 4 digits of card number',x.cardDetails?.last4?'•••• '+x.cardDetails.last4:'—'],['Billing address',x.cardDetails?.billingAddress]])}
     {group('Notes',[['Notes',x.notes]])}
   </div>;
 }
