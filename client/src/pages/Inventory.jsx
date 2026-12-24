@@ -1,6 +1,6 @@
-import { Fragment, useMemo, useState, lazy, Suspense, useEffect } from 'react';
+import { useMemo, useState, lazy, Suspense, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { api, downloadCSV, fmtDate } from '../api.js';
+import { api, downloadCSV } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import Icon from '../components/Icons.jsx';
 import { ActionMenu, Empty, Field, Modal, StatusBadge, useAsync, useToast } from '../components/ui.jsx';
@@ -12,7 +12,7 @@ import { summarizeInventory } from '../utils/categoryCards.mjs';
 import { useCategories } from '../categories.jsx';
 import { BulkBar, CheckAll, CheckCell, Pagination, SortTh, usePagination, useSelection, useSort } from '../components/table.jsx';
 import { tw } from '../components/tw.js';
-import { ListSkeleton, TableSkeleton } from '../components/Skeleton.jsx';
+import { TableSkeleton } from '../components/Skeleton.jsx';
 import SearchSelect from '../components/SearchSelect.jsx';
 import { useUrlParam } from '../components/useUrlParam.js';
 import Img from '../components/Img.jsx';
@@ -246,126 +246,6 @@ export function ItemForm({ initial, onSaved, onCancel }) {
   );
 }
 
-function Holders({ item }) {
-  const { data, loading } = useAsync(() => api.item(item._id), [item._id]);
-  if (loading) return <ListSkeleton rows={2} />;
-  if (!data.holders.length) return <Empty>No one currently holds this item.</Empty>;
-  return (
-    <table className={tw.table}>
-      <thead><tr><th>Employee</th><th>Department</th><th>Qty</th><th>Issued</th></tr></thead>
-      <tbody>
-        {data.holders.map((h) => (
-          <tr key={h._id}>
-            <td><Link to={`/employees/${h.employeeCode}`}>{h.employeeName}</Link> <small className="text-muted">{h.employeeCode}</small></td>
-            <td>{h.departmentName}</td>
-            <td>{h.outstandingQuantity}</td>
-            <td>{fmtDate(h.issueDate)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-// Expanded row: who has this item — departments on the left, employees on the right
-function UsagePanel({ item }) {
-  const { data, loading } = useAsync(() => api.item(item._id), [item._id]);
-  const [dep, setDep] = useState(''); // '' = all departments
-  const [q, setQ] = useState('');
-
-  // One line per employee (several issues of the same item are added together)
-  const { people, deps } = useMemo(() => {
-    const byEmp = {};
-    (data?.holders || []).forEach((h) => {
-      const e = (byEmp[h.employeeCode] ??= { code: h.employeeCode, name: h.employeeName, dep: h.departmentName || '—', quantity: 0, since: h.issueDate, issues: 0 });
-      e.quantity += h.outstandingQuantity;
-      e.issues += 1;
-      if (new Date(h.issueDate) < new Date(e.since)) e.since = h.issueDate;
-    });
-    const people = Object.values(byEmp).sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name));
-    const d = {};
-    people.forEach((e) => {
-      d[e.dep] ??= { name: e.dep, quantity: 0, employees: 0 };
-      d[e.dep].quantity += e.quantity;
-      d[e.dep].employees += 1;
-    });
-    return { people, deps: Object.values(d).sort((a, b) => b.quantity - a.quantity) };
-  }, [data]);
-
-  if (loading) return <div className="px-6 py-3"><ListSkeleton rows={2} /></div>;
-  if (!people.length)
-    return <div className="px-6 py-5 bg-[#F8F9F7] border-t border-line text-muted text-[13px]">Nobody has this item right now — all {item.totalQuantity} {item.unit} are on the shelf.</div>;
-
-  const shown = people.filter(
-    (e) => (!dep || e.dep === dep) && (!q || `${e.name} ${e.code}`.toLowerCase().includes(q.toLowerCase()))
-  );
-  const max = deps[0]?.quantity || 1;
-  const depBtn = (active) =>
-    `w-full text-left px-3 py-2 rounded-lg border-0 cursor-pointer ${active ? 'bg-brand-soft' : 'bg-transparent hover:bg-paper'}`;
-
-  return (
-    <div className="px-6 py-4 bg-[#F8F9F7] border-t border-line">
-      <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 mb-3 text-[13px]">
-        <strong className="text-[14px] text-ink">{item.name}</strong>
-        <span><strong className="text-brand">{item.assignedQuantity}</strong> <span className="text-muted">in use</span></span>
-        <span><strong>{people.length}</strong> <span className="text-muted">{people.length === 1 ? 'employee' : 'employees'}</span></span>
-        <span><strong>{deps.length}</strong> <span className="text-muted">{deps.length === 1 ? 'department' : 'departments'}</span></span>
-        <span><strong className="text-ok">{item.availableQuantity}</strong> <span className="text-muted">available</span></span>
-        {item.outOfServiceQuantity > 0 && <Link to={`/repairs?search=${encodeURIComponent(item.name)}`}><strong className="text-warn">{item.outOfServiceQuantity}</strong> <span className="text-muted">damaged / in repair</span></Link>}
-      </div>
-
-      {/* Fixed height: departments on the left, employees on the right (both scroll) */}
-      <div className="grid grid-cols-[240px_1fr] h-[300px] bg-white border border-line rounded-xl overflow-hidden max-md:grid-cols-1 max-md:h-auto">
-        <div className="overflow-y-auto p-2 border-r border-line max-md:border-r-0 max-md:border-b max-md:max-h-[160px]">
-          <button className={depBtn(!dep)} onClick={() => setDep('')}>
-            <span className="flex justify-between text-[13px] font-semibold"><span>All departments</span><span className="tabular-nums">{item.assignedQuantity}</span></span>
-            <span className="block text-[11.5px] text-muted">{people.length} employees</span>
-          </button>
-          {deps.map((d) => (
-            <button key={d.name} className={depBtn(dep === d.name)} onClick={() => setDep(d.name)}>
-              <span className="flex justify-between text-[13px] font-medium"><span className="truncate">{d.name}</span><span className="tabular-nums">{d.quantity}</span></span>
-              <span className="block mt-1 h-1 rounded-full bg-[#E6EAE6] overflow-hidden"><span className="block h-full bg-brand" style={{ width: `${(d.quantity / max) * 100}%` }} /></span>
-              <span className="block mt-0.5 text-[11.5px] text-muted">{d.employees} {d.employees === 1 ? 'employee' : 'employees'}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-col min-h-0">
-          <div className="flex items-center gap-3 px-3 py-2 border-b border-line">
-            <div className={`${tw.search} flex-1 !w-auto !h-8 [&_input]:!h-8`}>
-              <Icon name="search" size={15} />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search employee name or ID…" />
-            </div>
-            <span className="text-[12px] text-muted whitespace-nowrap">{shown.length} of {people.length}</span>
-          </div>
-          <div className="flex-1 overflow-y-auto max-md:max-h-[280px]">
-            {!shown.length ? (
-              <div className="p-5 text-center text-muted text-[13px]">No employee matches.</div>
-            ) : (
-              <table className="w-full border-collapse text-[13px] [&_th]:sticky [&_th]:top-0 [&_th]:bg-white [&_th]:text-left [&_th]:font-semibold [&_th]:text-muted [&_th]:text-[12px] [&_th]:px-3 [&_th]:py-2 [&_th]:border-b [&_th]:border-line [&_td]:px-3 [&_td]:py-2 [&_td]:border-b [&_td]:border-line [&_tbody_tr:hover]:bg-[#F8F9F7]">
-                <thead><tr><th>Employee</th><th>ID</th>{!dep && <th>Department</th>}<th className="!text-right">Qty</th><th>Since</th></tr></thead>
-                <tbody>
-                  {shown.map((e) => (
-                    <tr key={e.code}>
-                      <td><Link to={`/employees/${e.code}`} className="font-medium">{e.name}</Link></td>
-                      <td className="font-mono text-[12px] text-muted">{e.code}</td>
-                      {!dep && <td>{e.dep}</td>}
-                      <td className="text-right">
-                        <span className={`px-2 py-0.5 rounded-md text-[12px] font-semibold tabular-nums ${e.quantity > 1 ? 'bg-brand text-white' : 'bg-brand-soft text-brand'}`}>× {e.quantity}</span>
-                      </td>
-                      <td className="text-muted whitespace-nowrap">{fmtDate(e.since)}{e.issues > 1 ? ` · ${e.issues} issues` : ''}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function Inventory() {
   const toast = useToast();
   const { can, isAdmin } = useAuth();
@@ -379,7 +259,6 @@ export default function Inventory() {
   useUrlParam('category', (v) => { setCategory(v); setBrand(''); });
   const [status, setStatus] = useState('Active'); // Active | Inactive | All
   useUrlParam('status', v => setStatus(v === 'Low' ? 'Active' : v));
-  const [openId, setOpenId] = useState(null); // expanded row
   const [modal, setModal] = useState(null); // {type, item}
   // /inventory?add=<Category> (from Manage Categories): open "Add Inventory Item" with that category chosen
   const [urlParams, setUrlParams] = useSearchParams();
@@ -391,7 +270,10 @@ export default function Inventory() {
     next.delete('add');
     setUrlParams(next, { replace: true }); // so a refresh doesn't open it again
   }, [urlParams]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { data: items, loading, error, reload } = useAsync(api.items);
+  const { data, loading, error, reload } = useAsync(api.inventoryAssetUnits);
+  const items = data?.items;
+  const unitRows = data?.rows || [];
+  const sourceById = useMemo(()=>new Map((items||[]).map(i=>[i._id,i])),[items]);
   // Opened from another page with an item already chosen:
   //   ?stock=<id>  -> legacy links locate the item
   //   ?damage=<id> -> "Mark damaged / lost" form for that item
@@ -411,7 +293,6 @@ export default function Inventory() {
         setStatus(item.status === 'Inactive' ? 'Inactive' : 'Active');
         setCategory('All');
         setBrand('');
-        if (item.assignedQuantity > 0) setOpenId(item._id);
       }
     });
     setUrlParams(next, { replace: true });
@@ -439,14 +320,14 @@ export default function Inventory() {
   }, [items, brand, brandOptions]);
 
   const filtered = useMemo(
-    () => (items || []).filter(
+    () => unitRows.filter(
       (i) =>
         (category === 'All' || i.category === category) &&
         (category === 'All' || !brand || String(i.brand || '').trim().toLowerCase() === brand) &&
         (status === 'All' || (i.status || 'Active') === status) &&
-        [i.name, i.serialNumber, i.brand, i.model].some(v => String(v || '').toLowerCase().includes(search.toLowerCase()))
+        [i.name, i.serialNumber, i.brand, i.model, i.holderName, i.holderCode, i.departmentName].some(v => String(v || '').toLowerCase().includes(search.toLowerCase()))
     ),
-    [items, category, brand, status, search]
+    [unitRows, category, brand, status, search]
   );
   const { sorted, sort, toggle } = useSort(filtered);
   const sel = useSelection(sorted);
@@ -457,7 +338,6 @@ export default function Inventory() {
     setBrand('');
     setSearch('');
     setStatus('All');
-    setOpenId(null);
     sel.clear();
     pg.setPage(1);
     const next = new URLSearchParams();
@@ -471,6 +351,7 @@ export default function Inventory() {
 
   // Inventory is never deleted: items are marked Inactive (kept with full history) and can be re-activated
   const setStatusFor = async (rows, to) => {
+    if (rows.some(r=>r.legacyGrouped||r.needsReview)) return toast('Grouped legacy assets must be reconciled before individual status changes','error');
     if (!rows.length) return toast(`Selected items are already ${to}`, 'error');
     if (to === 'Inactive') {
       // Items still with employees can't be retired — they must be returned first
@@ -496,7 +377,7 @@ export default function Inventory() {
   };
   const bulkExport = () =>
     downloadCSV('inventory-selected.csv', sel.selectedRows.map((i) => ({
-      Item: i.name, "Serial Number": i.serialNumber || '', Category: i.category, Total: i.totalQuantity, Assigned: i.assignedQuantity, Available: i.availableQuantity, Unit: i.unit,
+      Item: i.name, "Serial Number": i.serialNumber || '', Employee: i.holderName, 'Employee ID': i.holderCode, Department: i.departmentName, Category: i.category, Total: i.totalQuantity, Assigned: i.assignedQuantity, Available: i.availableQuantity, Unit: i.unit,
     })));
 
   const close = () => setModal(null);
@@ -527,7 +408,7 @@ export default function Inventory() {
           <div className={tw.filters}>
             <div className={tw.search}>
               <Icon name="search" size={16} />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search items or serial numbers…" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search item, serial or employee…" />
             </div>
             <div className="w-[200px] max-md:w-full">
               <SearchSelect options={[{ value: 'All', label: 'All Categories' }, ...names.map((c) => ({ value: c, label: c }))]} value={category} onChange={(v) => { setCategory(v || 'All'); setBrand(''); }} placeholder="All Categories" emptyText="No category matches" />
@@ -545,6 +426,7 @@ export default function Inventory() {
           </div>
         </div>
 
+        {unitRows.some(r=>r.legacyGrouped) && <p className="px-5 pt-3 text-xs text-muted">Legacy grouped items are displayed per unit. Individual edits and status changes require inventory reconciliation.</p>}
         {loading ? (
           <TableSkeleton rows={8} cols={7} />
         ) : error ? (
@@ -556,8 +438,8 @@ export default function Inventory() {
           <div className={tw.tableWrap}>
             <BulkBar sel={sel}>
               <button className={tw.btnSm} onClick={bulkExport}><Icon name="download" size={14} /> Export CSV</button>
-              {canManage && status !== 'Inactive' && <button className={tw.btnSm} onClick={() => setStatusFor(sel.selectedRows.filter((r) => r.status !== 'Inactive'), 'Inactive')}>Mark Inactive</button>}
-              {canManage && status !== 'Active' && <button className={tw.btnSm} onClick={() => setStatusFor(sel.selectedRows.filter((r) => r.status === 'Inactive'), 'Active')}>Mark Active</button>}
+              {canManage && sel.selectedRows.every(r=>!r.legacyGrouped&&!r.needsReview) && status !== 'Inactive' && <button className={tw.btnSm} onClick={() => setStatusFor(sel.selectedRows.filter((r) => r.status !== 'Inactive'), 'Inactive')}>Mark Inactive</button>}
+              {canManage && sel.selectedRows.every(r=>!r.legacyGrouped&&!r.needsReview) && status !== 'Active' && <button className={tw.btnSm} onClick={() => setStatusFor(sel.selectedRows.filter((r) => r.status === 'Inactive'), 'Active')}>Mark Active</button>}
             </BulkBar>
             <table className={tw.table}>
               <thead>
@@ -568,20 +450,15 @@ export default function Inventory() {
                   <SortTh label="Serial Number" field="serialNumber" sort={sort} onSort={toggle} />
                   <SortTh label="Category" field="category" sort={sort} onSort={toggle} />
                   <SortTh label="Total Quantity" field="totalQuantity" sort={sort} onSort={toggle} className="text-right tabular-nums" />
-                  <SortTh label="Assigned" field="assignedQuantity" sort={sort} onSort={toggle} className="text-right tabular-nums" />
+                  <SortTh label="Assigned to" field="holderName" sort={sort} onSort={toggle} />
+                  <SortTh label="Department" field="departmentName" sort={sort} onSort={toggle} />
                   <SortTh label="Available" field="availableQuantity" sort={sort} onSort={toggle} className="text-right tabular-nums" />
-                  <th>Unit</th><th>Status</th><th className="text-right">Action</th><th className="w-8" />
+                  <th>Unit</th><th>Status</th><th className="text-right">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {pg.pageRows.map((i, idx) => (
-                  <Fragment key={i._id}>
-                  <tr
-                    className={`${i.assignedQuantity > 0 ? 'clickable' : ''} ${sel.selected.has(i._id) ? 'selected' : ''} ${i.status === 'Inactive' ? 'opacity-60' : ''} ${openId === i._id ? '!bg-[#E6F2EF] [&_td]:!border-b-0 [&_td:first-child]:shadow-[inset_3px_0_0_#0F766E]' : ''}`}
-                    // Only items someone has can open (nothing to show otherwise)
-                    onClick={() => i.assignedQuantity > 0 && setOpenId((id) => (id === i._id ? null : i._id))}
-                    title={i.assignedQuantity > 0 ? 'Click to see who has it' : undefined}
-                  >
+                  <tr key={i._id} className={`${sel.selected.has(i._id) ? 'selected' : ''} ${i.status === 'Inactive' ? 'opacity-60' : ''}`}>
                     <CheckCell sel={sel} id={i._id} />
                     <td className="text-muted">{(pg.page - 1) * pg.size + idx + 1}</td>
                     <td>
@@ -594,54 +471,44 @@ export default function Inventory() {
                         </div>
                       </div>
                     </td>
-                    <td>{i.serialNumber || '—'}</td>
+                    <td>{i.serialNumber || <span className="text-muted">Not recorded</span>}{i.serialConflict && <small className="block text-danger">Duplicate serial — review</small>}</td>
                     <td>{i.category}</td>
                     <td className="text-right tabular-nums">{i.totalQuantity}</td>
-                    <td className="text-right tabular-nums">
-                      {i.assignedQuantity}
-                      {i.usage?.employees > 0 && (
-                        <small className="block text-[11.5px] text-muted whitespace-nowrap">
-                          {i.usage.employees} {i.usage.employees === 1 ? 'employee' : 'employees'} · {i.usage.departments.length} {i.usage.departments.length === 1 ? 'dept' : 'depts'}
-                        </small>
-                      )}
+                    <td>
+                      {i.holderCode ? <Link to={`/employees/${encodeURIComponent(i.holderCode)}`}>{i.holderName}<small className="block text-muted">{i.holderCode}</small></Link> : i.holderName || '—'}
+                      {i.needsReview && <small className="block text-danger">Verify existing counts</small>}
                     </td>
+                    <td>{i.departmentName || '—'}</td>
                     <td className={`text-right tabular-nums font-semibold ${i.availableQuantity <= 0 ? 'text-danger' : 'text-ok'}`}>
                       {i.availableQuantity}
                       {i.outOfServiceQuantity > 0 && <small className="block text-[11.5px] font-normal text-warn whitespace-nowrap">{i.outOfServiceQuantity} in repair</small>}
                     </td>
                     <td>{i.unit}</td>
-                    <td><StatusBadge status={i.status || 'Active'} /></td>
+                    <td>{i.status === 'Inactive' ? <StatusBadge status='Inactive' /> : <span className={i.assetState==='Available'?'text-ok':i.assetState==='Assigned'?'text-brand':'text-warn'}>{i.assetState}</span>}</td>
                     <td className="text-right" onClick={(e) => e.stopPropagation()}>
-                      <ActionMenu
+                      {i.legacyGrouped || i.needsReview ? (
+                        i.needsReview ? <span className="text-xs text-muted">Needs review</span> :
+                        can('assignments') && i.status !== 'Inactive' && i.availableQuantity > 0 ? <button className={tw.btnSm} onClick={()=>navigate(`/assignments/new?item=${i.sourceItemId}`)}>Assign</button> :
+                        i.holderCode ? <Link className={tw.btnSm} to={`/employees/${encodeURIComponent(i.holderCode)}`}>View employee</Link> :
+                        <span className="text-xs text-muted">Legacy record</span>
+                      ) : <ActionMenu
                         actions={
                           i.status === 'Inactive'
                             ? // Inactive = frozen: nothing can be done until it's made Active again
                               [canManage && { label: 'Mark Active', icon: 'check', onClick: () => setStatusFor([i], 'Active') }, isAdmin && { label: 'Delete', icon: 'trash', danger: true, onClick: () => removeItem(i) }]
                             : [
-                                i.availableQuantity > 0 && { label: 'Assign to employee', icon: 'arrow', onClick: () => navigate(`/assignments/new?item=${i._id}`) },
-                                { label: 'Who has it', icon: 'users', onClick: () => setModal({ type: 'holders', item: i }) },
+                                can('assignments') && i.availableQuantity > 0 && { label: 'Assign to employee', icon: 'arrow', onClick: () => navigate(`/assignments/new?item=${i._id}`) },
                                 canManage && (i.availableQuantity > 0 || i.assignedQuantity > 0) && { label: 'Mark damaged / lost', icon: 'alert', onClick: () => setModal({ type: 'damage', item: i }) },
-                                canManage && { label: 'Edit', icon: 'edit', onClick: () => setModal({ type: 'form', item: i }) },
+                                canManage && { label: 'Edit', icon: 'edit', onClick: () => setModal({ type: 'form', item: sourceById.get(i.sourceItemId) || i }) },
                                 canManage && (i.assignedQuantity > 0
                                   ? { label: `Mark Inactive (return ${i.assignedQuantity} first)`, icon: 'x', disabled: true, title: 'Still with employees — get it returned before making it Inactive' }
                                   : { label: 'Mark Inactive', icon: 'x', danger: true, onClick: () => setStatusFor([i], 'Inactive') }),
                                 isAdmin && { label: 'Delete (mark Inactive first)', icon: 'trash', disabled: true, danger: true },
                               ]
                         }
-                      />
-                    </td>
-                    <td className="!pl-0">
-                      {i.assignedQuantity > 0 && (
-                        <span className={`grid place-items-center w-7 h-7 rounded-md transition-transform ${openId === i._id ? 'rotate-90 bg-brand text-white' : 'text-ink bg-[#EEF1EE]'}`}>
-                          <Icon name="chevron" size={16} style={{ strokeWidth: 2.6 }} />
-                        </span>
-                      )}
+                      />}
                     </td>
                   </tr>
-                  {openId === i._id && i.assignedQuantity > 0 && (
-                    <tr className="hover:!bg-transparent"><td colSpan={12} className="!p-0"><UsagePanel item={i} /></td></tr>
-                  )}
-                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -670,11 +537,6 @@ export default function Inventory() {
       {modal?.type === 'damage' && canManage && (
         <Modal title="Mark as damaged or lost" onClose={close} width={500}>
           <ReportDamageForm itemId={modal.item._id} onCancel={close} onDone={done} />
-        </Modal>
-      )}
-      {modal?.type === 'holders' && (
-        <Modal title={`Assigned: ${modal.item.name}`} onClose={close} width={640}>
-          <Holders item={modal.item} />
         </Modal>
       )}
     </>

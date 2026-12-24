@@ -1,3 +1,4 @@
+import { inventoryUnitRows } from '../services/inventoryUnitRows.js';
 import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import mongoose from 'mongoose';
 import { normalizeSerial, ensureSerialAvailable, serialConflict, inventorySerial, assetQuantity, assetAssignmentSerial, ensureInventorySerial } from '../services/serials.js';
@@ -99,6 +100,20 @@ router.get(
     res.json(p ? paged(out, total, p) : out);
   })
 );
+
+// Explicit list-only view; existing /items API and inventory IDs remain unchanged.
+router.get('/asset-units', asyncHandler(async (req,res) => {
+  res.set('Cache-Control','private, no-store');
+  const [docs, employees, departments, repairs, cats] = await Promise.all([
+    Item.find().sort({createdAt:-1,_id:-1}),
+    Assignment.find({status:{$in:['Assigned','Partially Returned']}}).select('item employeeName employeeCode departmentName quantity returnedQuantity serialNumber serialNumbers issueDate').lean(),
+    DepartmentAssignment.find({status:'Assigned'}).select('item departmentName quantity serialNumber issueDate').lean(),
+    Repair.find({status:{$in:OPEN_REPAIR}}).select('item quantity employeeName employeeCode departmentName').lean(),
+    Category.find().lean(),
+  ]);
+  const items=await withDetails(docs,cats);
+  res.json({items,rows:inventoryUnitRows(items,employees,departments,repairs)});
+}));
 
 // Every item answer also carries "specDetails": its specs as { key, label, value } rows, in the order
 // set in Manage Categories, so an app can show "Processor: Intel Core i5" without hard-coding labels.

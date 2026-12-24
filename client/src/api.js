@@ -97,6 +97,7 @@ export const api = {
 
   // Inventory
   items: (params) => request('/items', { params }),
+  inventoryAssetUnits: () => request('/items/asset-units'),
 
   // Inventory categories (sub-categories, brands, spec fields)
   categories: () => request('/categories'),
