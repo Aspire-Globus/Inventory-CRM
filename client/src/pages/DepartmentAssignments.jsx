@@ -39,7 +39,7 @@ function AssignmentForm({ mode, row, departments, initialDepartment, onClose, on
   };
   const submit = async e => {
     e.preventDefault(); if (saving) return;
-    if(mode==='add'&&(!item||!validQty||shortage||serials.length!==qty||serials.some(v=>!v.trim()))){setError('Select an available asset and enter its serial number.');return;}
+    if(mode==='add'&&(!item||!validQty||shortage||serials.length!==qty)){setError('Select an available asset.');return;}
     if((mode==='add'||mode==='edit')&&!form.assignedItemName.trim()){setError('Assigned item name is required');return;}
     if(mode==='edit'&&(!String(form.serialNumber??'').trim()||String(form.serialNumber).trim().length>200||/[\r\n]/.test(String(form.serialNumber)))){setError('Enter a valid serial number or N/A (maximum 200 characters).');return;}
     if(mode==='return'&&form.returnDate!==today()){setError('Return date must be today.');return;}
@@ -48,7 +48,7 @@ function AssignmentForm({ mode, row, departments, initialDepartment, onClose, on
       const payload=mode==='edit'?departmentAssignmentEditFormData(form,photo):new FormData();
       if(mode!=='edit'){
         for(const [key,value] of Object.entries(form))payload.append(key,String(value??''));
-        if(mode==='add')payload.append('serialNumbers',JSON.stringify(serials));
+        if(mode==='add')payload.append('serialNumbers',JSON.stringify(serials.map(s=>s.trim()||'N/A')));
         if(photo&&(mode==='add'||(mode==='return'&&form.condition==='Damaged')))payload.append('photo',photo);
       }
       if (mode === 'add') await api.assignDepartment(payload);
@@ -69,7 +69,7 @@ function AssignmentForm({ mode, row, departments, initialDepartment, onClose, on
   const issueField=<Field label="Issue date" required><input type="date" required value={form.issueDate} min={row?dateValue(row.issueDate):undefined} max={today()} onChange={e=>set('issueDate',e.target.value)}/></Field>;
   const locationField=<Field label="Assigned location"><input value={form.location} onChange={e=>set('location',e.target.value)} placeholder="Common area, meeting room…"/></Field>;
   const notesField=<Field label="Notes (optional)"><textarea rows={2} value={form.notes} onChange={e=>set('notes',e.target.value)} placeholder="Additional details"/></Field>;
-  const serialInput=(serial,i)=><input required maxLength={200} placeholder="Serial number or N/A" value={serial} readOnly={!!item?.serialNumber} onChange={e=>setSerials(old=>old.map((v,j)=>j===i?e.target.value:v))}/>;
+  const serialInput=(serial,i)=><input maxLength={200} placeholder="Enter serial if known" value={serial} readOnly={!!item?.serialNumber} onChange={e=>setSerials(old=>old.map((v,j)=>j===i?e.target.value:v))}/>;
   return <Modal width={mode==='add'?820:640} title={{add:'Assign item to department',edit:'Edit department assignment',transfer:'Transfer to department',return:'Return / report item'}[mode]} onClose={()=>{if(!saving)onClose();}}>
     <form onSubmit={submit} className="flex flex-col gap-4">
       {row&&<div className="rounded-lg border border-line bg-paper px-3 py-2.5"><strong>{row.assignedItemName||row.itemName}</strong><div className="text-xs text-muted">{row.departmentName} · {row.serialNumber}</div></div>}
@@ -86,7 +86,7 @@ function AssignmentForm({ mode, row, departments, initialDepartment, onClose, on
         </section>
         <section className="rounded-xl border border-line p-4 space-y-3">
           <h4 className="font-semibold text-sm">Assignment details</h4>
-          <Field label="Serial Number" required hint={item?.serialNumber ? "From inventory" : "Enter the asset serial number."}>{serialInput(serials[0]||'',0)}</Field>
+          <Field label="Serial Number (optional)" hint={item?.serialNumber ? "From inventory" : "Can be added later."}>{serialInput(serials[0]||'',0)}</Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">{issueField}{locationField}{photoField('Item photo')}{notesField}</div>
         </section>
       </>}

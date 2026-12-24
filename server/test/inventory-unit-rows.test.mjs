@@ -35,3 +35,9 @@ test('duplicate serials flagged and no unavailable units invented',()=>{
  const rows=inventoryUnitRows([item(2,2)],[emp('a','A',1,{serialNumber:'ABC'}),emp('b','B',1,{serialNumber:'abc'})]);
  assert.ok(rows.every(r=>r.serialConflict));assert.equal(rows.filter(r=>r.availableQuantity).length,0);
 });
+
+test('placeholder inventory serial does not hide an actual assignment serial; blank stays blank',()=>{
+  const [r]=inventoryUnitRows([item(1,1,0,{serialNumber:'N/A'})],[emp('a','A',1,{serialNumber:'S1'})]);
+  assert.equal(r.serialNumber,'S1');
+  assert.equal(inventoryUnitRows([item(1,0,0,{serialNumber:'N/A'})])[0].serialNumber,'');
+});

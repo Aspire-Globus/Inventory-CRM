@@ -9,7 +9,13 @@ export function inventorySerial(value) {
   if (serial === 'N/A') throw new HttpError(400, 'Enter a unique inventory serial number, not N/A');
   return serial;
 }
+// Blank serials are represented by an omitted inventory field, not a duplicate placeholder.
+export function optionalInventorySerial(value) {
+  if (value == null || (typeof value === 'string' && !value.trim())) return undefined;
+  if (typeof value === 'string' && ['NA','N/A','-','—'].includes(value.trim().toUpperCase())) return undefined;
+  return inventorySerial(value);
+}
 export function assetQuantity(value = 1) {
-  if ((typeof value !== 'number' && typeof value !== 'string') || Number(value) !== 1) throw new HttpError(400, 'Register one asset per serial number (quantity must be 1)');
+  if ((typeof value !== 'number' && typeof value !== 'string') || Number(value) !== 1) throw new HttpError(400, 'Register one physical asset per record (quantity must be 1)');
   return 1;
 }

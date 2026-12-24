@@ -25,7 +25,7 @@ const ITEM_COLS = [
   ['warrantyUntil', 'Warranty Until', ['warranty until', 'warranty', 'warranty date']],
   ['description', 'Description', ['description', 'notes', 'description / notes']],
 ];
-const ITEM_REQUIRED = ['name', 'category', 'subCategory', 'serialNumber', 'totalQuantity', 'unitPrice'];
+const ITEM_REQUIRED = ['name', 'category', 'subCategory', 'totalQuantity', 'unitPrice'];
 const CAT_COLS = [
   ['name', 'Category Name', ['category name', 'name', 'category']],
   ['icon', 'Icon', ['icon']],
@@ -241,7 +241,7 @@ export default function ImportDialog({ initialKind = 'items', onDone, onClose })
             <b className="text-[14px]">1. Download the template</b>
             <span className="text-[13px] text-muted">
               {kind === 'items'
-                ? 'One asset per row with a unique serial number and quantity 1. Duplicate serials are skipped. Columns marked * are required. Category, sub-category, brand and spec values must match your categories — the Help sheet lists them. Dates as DD-MM-YYYY.'
+                ? 'One asset per row with quantity 1. Serial number is optional; duplicate non-empty serials are skipped. Columns marked * are required. Category, sub-category, brand and spec values must match your categories — the Help sheet lists them. Dates as DD-MM-YYYY.'
                 : 'One category per row. Separate sub-categories and brands with commas. The Help sheet explains the Fields column.'}
             </span>
             <div className="flex flex-wrap gap-2">

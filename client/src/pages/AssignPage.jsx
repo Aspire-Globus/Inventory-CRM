@@ -189,8 +189,7 @@ export default function AssignPage() {
     if (!employeeReady) return toast('Complete the department and employee details', 'error');
     setSaving(true);
     try {
-      const serialNumber = serialText.trim();
-      if (!serialNumber) throw new Error('Serial Number is required');
+      const serialNumber = serialText.trim() || 'N/A';
       const body = { itemId, quantity: Number(quantity), issueDate, notes, serialNumber };
       if (found) body.employeeId = found._id;
       else Object.assign(body, {
@@ -415,8 +414,8 @@ export default function AssignPage() {
             />
 
           </Field>
-          <Field label="Serial Number" required>
-            <input type="text" required maxLength={200} value={serialText} readOnly={!!item?.serialNumber} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number" />
+          <Field label="Serial Number (optional)">
+            <input type="text" maxLength={200} value={serialText} readOnly={!!item?.serialNumber} onChange={e => setSerialText(e.target.value)} placeholder="Enter serial number if known" />
           </Field>
           <Field label="Unit Price (₹)">
             <input readOnly value={money(item?.unitPrice)} />
@@ -432,7 +431,7 @@ export default function AssignPage() {
           </Field>
           <div className={tw.formActions}>
             <button type="button" className={tw.btn} onClick={() => navigate(-1)}>Cancel</button>
-            <button className={tw.btnPrimary} disabled={saving || tooMany || !employeeReady || !itemId || !serialText.trim()}>
+            <button className={tw.btnPrimary} disabled={saving || tooMany || !employeeReady || !itemId}>
               {saving ? 'Assigning…' : 'Assign'}
             </button>
           </div>

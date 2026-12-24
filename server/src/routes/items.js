@@ -1,7 +1,8 @@
 import { inventoryUnitRows } from '../services/inventoryUnitRows.js';
+import { assetTransaction } from '../services/assetTransaction.js';
 import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import mongoose from 'mongoose';
-import { normalizeSerial, ensureSerialAvailable, serialConflict, inventorySerial, assetQuantity, assetAssignmentSerial, ensureInventorySerial } from '../services/serials.js';
+import { normalizeSerial, ensureSerialAvailable, serialConflict, optionalInventorySerial, assetQuantity, assetAssignmentSerial, ensureInventorySerial } from '../services/serials.js';
 import { Router } from 'express';
 import Repair, { OPEN_REPAIR } from '../models/Repair.js';
 import { requireAdmin } from '../middleware/auth.js';
@@ -188,11 +189,11 @@ router.post(
   itemForm,
   asyncHandler(cleanup(async (req, res) => {
     const total = assetQuantity(req.body.totalQuantity);
-    const serialNumber = inventorySerial(req.body.serialNumber);
+    const serialNumber = optionalInventorySerial(req.body.serialNumber);
     checkPrice(req.body, true);
     await checkCategory(req.body.category ?? '');
     await ensureInventorySerial(serialNumber);
-    const item = await Item.create({ ...pick(req.body), serialNumber, totalQuantity: total, assignedQuantity: 0 });
+    const item = await Item.create({ ...pick(req.body), ...(serialNumber ? {serialNumber} : {}), totalQuantity: total, assignedQuantity: 0 });
     await Activity.create({ type: 'STOCK_ADD', item: item._id, itemName: item.name, quantity: total, notes: 'Item created' });
     await notify(req, {
       action: 'created', entity: 'Item', entityId: item._id, entityName: item.name,
@@ -221,6 +222,7 @@ router.put(
         await session.withTransaction(async () => {
           const item = await Item.findById(req.params.id).session(session);
           if (!item || item.status === 'Inactive') throw new HttpError(400, 'Item is unavailable or inactive');
+          if (item.totalQuantity !== 1) throw new HttpError(409, 'Convert this grouped inventory record to individual assets before editing');
           assignment = await Assignment.findOne({ _id: assignmentId, item: item._id }).session(session);
           if (!assignment || assignment.quantity !== 1 || assignment.returnedQuantity >= assignment.quantity || (assignment.serialNumbers || []).length > 1 || CLOSED.includes(assignment.status)) throw new HttpError(409, 'Assignment is closed or cannot be edited');
           await assetAssignmentSerial(item, serialNumber, session);
@@ -248,6 +250,7 @@ router.put(
     const item = await Item.findById(req.params.id);
     if (!item) throw new HttpError(404, 'Item not found');
     if (item.status === 'Inactive') throw new HttpError(400, `${item.name} is Inactive — make it Active before changing it`);
+    if (item.totalQuantity !== 1) throw new HttpError(409, 'Convert this inventory record to individual assets before editing');
     const before = plain(item);
     const report = async (updated) => {
       if (before.image !== updated.image) removeUpload(before.image); // picture replaced: delete the old file
@@ -267,19 +270,49 @@ router.put(
     if (update.category !== before.category) await checkCategory(update.category);
     if (req.body.totalQuantity !== undefined && Number(req.body.totalQuantity) !== item.totalQuantity)
       throw new HttpError(400, 'Inventory quantity cannot be changed. Register a new asset instead.');
-    if (req.body.serialNumber !== undefined) {
-      const serial = inventorySerial(req.body.serialNumber);
-      if (item.serialNumber && item.serialNumber !== serial)
-        throw new HttpError(400, 'Registered serial numbers cannot be changed');
-      if (!item.serialNumber) {
-        if (item.totalQuantity !== 1 || item.assignedQuantity || item.outOfServiceQuantity)
-          throw new HttpError(400, 'Legacy stock must be reconciled before registering a serial number');
-        await ensureInventorySerial(serial);
-        update.serialNumber = serial;
-      }
+    const serial = optionalInventorySerial(req.body.serialNumber);
+    const registered = optionalInventorySerial(item.serialNumber);
+    if (serial && registered && serial.toLowerCase() !== registered.toLowerCase())
+      throw new HttpError(400, 'Registered serial numbers cannot be changed');
+    let updated;
+    if (serial && !registered) {
+      // Register a missing number and synchronize the current holder in one transaction.
+      await Item.init();
+      await Assignment.init();
+      await DepartmentAssignment.init();
+      try {
+        updated = await assetTransaction(async session => {
+          const current = await Item.findById(item._id).session(session);
+          if (!current || current.status === 'Inactive' || current.totalQuantity !== 1 || current.outOfServiceQuantity)
+            throw new HttpError(409, 'Serial registration requires one active asset that is not under repair');
+          const currentSerial = optionalInventorySerial(current.serialNumber);
+          if (currentSerial && currentSerial.toLowerCase() !== serial.toLowerCase())
+            throw new HttpError(409, 'A serial number was registered by another user');
+          const employees = await Assignment.find({ item: current._id, status: { $nin: CLOSED } }).session(session);
+          const departments = await DepartmentAssignment.find({ item: current._id, status: 'Assigned' }).session(session);
+          if (employees.length + departments.length !== current.assignedQuantity ||
+              employees.length + departments.length > 1 ||
+              employees.some(a => a.status !== 'Assigned' || a.quantity !== 1 || a.returnedQuantity || (a.serialNumbers || []).length > 1) ||
+              departments.some(a => a.quantity !== 1))
+            throw new HttpError(409, 'Current assignment must be reconciled before registering a serial number');
+          const holder = employees[0] || departments[0];
+          const oldSerials = holder ? [holder.serialNumber, ...(holder.serialNumbers || [])].map(optionalInventorySerial).filter(Boolean) : [];
+          if (oldSerials.some(s => s.toLowerCase() !== serial.toLowerCase()))
+            throw new HttpError(409, 'The current assignment already has a different serial number. Verify the physical asset first.');
+          if (await Item.exists({ serialNumber: serial, _id: { $ne: current._id } }).collation({ locale:'en', strength:2 }).session(session))
+            throw new HttpError(409, 'This inventory serial number already exists');
+          await ensureSerialAvailable(serial, holder?._id, session);
+          const saved = await Item.findByIdAndUpdate(current._id, { $set: { ...update, serialNumber: currentSerial || serial } }, { new:true, runValidators:true, session });
+          if (employees[0]) await Assignment.updateOne({ _id:holder._id }, { $set:{serialNumber: saved.serialNumber}, $unset:{serialNumbers:1} }, {session,runValidators:true});
+          if (departments[0]) await DepartmentAssignment.updateOne({ _id:holder._id }, { $set:{serialNumber: saved.serialNumber} }, {session,runValidators:true});
+          return saved;
+        });
+      } catch (err) { throw serialConflict(err); }
+    } else {
+      updated = await Item.findByIdAndUpdate(item._id, { $set: update }, { new: true, runValidators: true });
     }
-    const updated = await Item.findByIdAndUpdate(item._id, { $set: update }, { new: true, runValidators: true });
-    await report(updated);
+    // The item has already been committed; an audit error cannot roll it back.
+    try { await report(updated); } catch { console.warn('[inventory] Item saved; audit synchronization failed'); }
     res.json(updated);
   }))
 );
@@ -320,7 +353,7 @@ router.post(
           sub = m;
         }
         const qty = assetQuantity(txt(r.totalQuantity) === '' ? 1 : toNumber(r.totalQuantity));
-        const serialNumber = inventorySerial(txt(r.serialNumber));
+        const serialNumber = optionalInventorySerial(txt(r.serialNumber));
         if (txt(r.unitPrice) === '') throw new Error('Unit price is empty');
         const price = toNumber(r.unitPrice);
         if (!Number.isFinite(price) || price < 0) throw new Error(`Unit price "${txt(r.unitPrice)}" is not a number`);
@@ -346,18 +379,18 @@ router.post(
           else specs[f.key] = value;
         }
         const doc = {
-          name, serialNumber, category: cat.name, subCategory: sub, brand, model: txt(r.model), specs,
+          name, ...(serialNumber ? {serialNumber} : {}), category: cat.name, subCategory: sub, brand, model: txt(r.model), specs,
           totalQuantity: qty, assignedQuantity: 0, unit: txt(r.unit) || 'pcs', unitPrice: price,
           vendor: txt(r.vendor), purchaseDate: toDate(r.purchaseDate, 'Purchase date'),
           warrantyUntil: toDate(r.warrantyUntil, 'Warranty until'), description: txt(r.description),
         };
 
-        const key = serialNumber.toLowerCase();
-        if (itemBy.has(key) || creates.has(key)) {
+        const key = serialNumber ? serialNumber.toLowerCase() : Symbol('missing serial');
+        if (serialNumber && (itemBy.has(key) || creates.has(key))) {
           results.push({ row, name, status: 'skipped', message: 'Serial number already exists — skipped' });
           continue;
         }
-        await ensureSerialAvailable(serialNumber);
+        if (serialNumber) await ensureSerialAvailable(serialNumber);
         creates.set(key, doc);
         results.push({ row, name, status: 'created', message: `New item · ${qty} ${doc.unit} · ₹${price.toLocaleString('en-IN')}` });
       } catch (err) {
@@ -383,7 +416,7 @@ router.post(
 );
 
 router.post('/:id/stock', asyncHandler(async () => {
-  throw new HttpError(410, 'Stock additions are disabled. Register each asset with its own serial number.');
+  throw new HttpError(410, 'Stock additions are disabled. Register each physical asset separately.');
 }));
 
 // Activate / deactivate. Inactive items keep their history and can be archived by an administrator

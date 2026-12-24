@@ -63,7 +63,7 @@ async function resolveEmployee({ employeeId, employeeCode, employeeName, departm
 
 export async function assignItem({ itemId, quantity, issueDate, notes, serialNumber, transferredFrom, ...who }) {
   const qty = toInt(quantity, 'Quantity');
-  if (qty !== 1) throw new HttpError(400, 'Assign one unit per unique serial number');
+  if (qty !== 1) throw new HttpError(400, 'Assign one physical asset at a time');
 
   // Check stock before creating any new employee record
   const check = await Item.findById(itemId);
@@ -79,7 +79,7 @@ export async function assignItem({ itemId, quantity, issueDate, notes, serialNum
 
   // Reserve stock only if enough is available (atomic)
   const item = await Item.findOneAndUpdate(
-    { _id: itemId, $expr: { $gte: [AVAILABLE_EXPR, qty] } },
+    { _id: itemId, status: { $ne: 'Inactive' }, serialNumber: check.serialNumber ?? null, $expr: { $gte: [AVAILABLE_EXPR, qty] } },
     { $inc: { assignedQuantity: qty } },
     { new: true }
   );

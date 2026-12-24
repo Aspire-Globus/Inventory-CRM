@@ -45,7 +45,7 @@ export function inventoryUnitRows(items, employeeAssignments=[], departmentAssig
       rows.push({...item,...details,_id:total===1?sourceItemId:sourceItemId+':'+key,sourceItemId,legacyGrouped:total>1,needsReview:false,
         totalQuantity:1,assignedQuantity:state==='Assigned'?1:0,availableQuantity:state==='Available'?1:0,outOfServiceQuantity:state==='In repair'?1:0,
         holderName:details.holderName||'',holderCode:details.holderCode||'',departmentName:details.departmentName||'',
-        serialNumber:stored||serial(details.serialNumber),assetState:state});
+        serialNumber:real(stored)?stored:real(serial(details.serialNumber))?serial(details.serialNumber):'',assetState:state});
     };
     for(const {a,kind,count} of groups) {
       const serials=heldSerials(a,count,kind==='department');

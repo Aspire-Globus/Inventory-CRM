@@ -2,8 +2,8 @@ import Item from '../models/Item.js';
 import DepartmentAssignment from '../models/DepartmentAssignment.js';
 import Assignment from '../models/Assignment.js';
 import { HttpError } from '../utils/http.js';
-import { normalizeSerial } from './inventoryRules.js';
-export { normalizeSerial, inventorySerial, assetQuantity } from './inventoryRules.js';
+import { normalizeSerial, optionalInventorySerial } from './inventoryRules.js';
+export { normalizeSerial, inventorySerial, optionalInventorySerial, assetQuantity } from './inventoryRules.js';
 
 export async function ensureSerialAvailable(serial, excludeId, session = null) {
   // Wait for the unique index; fail closed if existing data prevents its creation.
@@ -26,14 +26,16 @@ export function serialConflict(err) {
 
 // Registered assets have a permanent serial; legacy inventory retains its original assignment flow.
 export async function assetAssignmentSerial(item, value, session = null) {
-  const serial = normalizeSerial(value == null || value === '' ? item.serialNumber : value);
-  if (item.serialNumber && serial.toLowerCase() !== item.serialNumber.toLowerCase())
+  const registered = optionalInventorySerial(item.serialNumber);
+  const serial = normalizeSerial(value == null || value === '' ? (registered || 'N/A') : value);
+  if (registered && serial.toLowerCase() !== registered.toLowerCase())
     throw new HttpError(400, 'Serial number must match the registered inventory asset');
   if (serial !== 'N/A' && await Item.exists({ serialNumber: serial, _id: { $ne: item._id } }).collation({ locale: 'en', strength: 2 }).session(session))
     throw new HttpError(409, 'Serial number belongs to another inventory asset');
-  return item.serialNumber || serial;
+  return registered || serial;
 }
 export async function ensureInventorySerial(serial) {
+  if (!serial) return;
   await Item.init();
   if (await Item.exists({ serialNumber: serial }).collation({ locale: 'en', strength: 2 }))
     throw new HttpError(409, 'This inventory serial number already exists');
