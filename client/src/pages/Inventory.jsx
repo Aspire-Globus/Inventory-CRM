@@ -426,7 +426,6 @@ export default function Inventory() {
           </div>
         </div>
 
-        {unitRows.some(r=>r.legacyGrouped) && <p className="px-5 pt-3 text-xs text-muted">Legacy grouped items are displayed per unit. Individual edits and status changes require inventory reconciliation.</p>}
         {loading ? (
           <TableSkeleton rows={8} cols={7} />
         ) : error ? (
@@ -486,7 +485,14 @@ export default function Inventory() {
                     <td>{i.unit}</td>
                     <td>{i.status === 'Inactive' ? <StatusBadge status='Inactive' /> : <span className={i.assetState==='Available'?'text-ok':i.assetState==='Assigned'?'text-brand':'text-warn'}>{i.assetState}</span>}</td>
                     <td className="text-right" onClick={(e) => e.stopPropagation()}>
-                      {i.legacyGrouped || i.needsReview ? (
+                     {i.assetState === 'Assigned' && i.holderCode ? (
+                      <Link
+                        className={tw.btnSm}
+                        to={`/employees/${encodeURIComponent(i.holderCode)}`}
+                      >
+                        View employee
+                      </Link>
+                    ) : i.legacyGrouped || i.needsReview ? (
                         i.needsReview ? <span className="text-xs text-muted">Needs review</span> :
                         can('assignments') && i.status !== 'Inactive' && i.availableQuantity > 0 ? <button className={tw.btnSm} onClick={()=>navigate(`/assignments/new?item=${i.sourceItemId}`)}>Assign</button> :
                         i.holderCode ? <Link className={tw.btnSm} to={`/employees/${encodeURIComponent(i.holderCode)}`}>View employee</Link> :
